@@ -2,9 +2,11 @@ package console
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/litelogin/litelogin/internal/admin"
@@ -13,7 +15,7 @@ import (
 
 // User pool pages. A pool has two tabs, each a page of its own:
 //
-//	/pools/{pool}        Details
+//	/pools/{pool}        Details: settings, and deleting the pool
 //	/pools/{pool}/users  Users, searched by the start of their email
 //
 // and a form to create a user in it, /pools/{pool}/users/new. New pools
@@ -34,6 +36,15 @@ type poolView struct {
 	// Users is the Users tab: the pool's users, optionally only those
 	// whose email starts with Query.
 	Users *usersList
+
+	// The Details tab's settings form, and what another admin changed if
+	// a save crossed theirs.
+	Form    poolForm
+	Changes []fieldChange
+	// InUse says why the pool can't be deleted, if it can't.
+	InUse string
+	// Confirm opens the delete dialog.
+	Confirm string
 }
 
 type usersList struct {
@@ -55,6 +66,66 @@ func (s *Server) loadPool(ctx context.Context, p admin.Principal, id string) (*a
 	return pool, org, nil
 }
 
+// loadPoolView reads what a pool's tab shows. The Details tab also says
+// whether the pool can be deleted: not while an application or login
+// host uses it.
+func (s *Server) loadPoolView(ctx context.Context, p admin.Principal, id, tab string) (*poolView, error) {
+	pool, org, err := s.loadPool(ctx, p, id)
+	if err != nil {
+		return nil, err
+	}
+	pv := &poolView{Pool: pool, Org: org, Tab: tab, Tabs: poolTabs, Form: formFromPool(pool)}
+	if tab != "" || pool.Status != store.PoolActive {
+		return pv, nil
+	}
+	clients, err := s.Service.ListClients(ctx, p, org.ID)
+	if err != nil {
+		return nil, err
+	}
+	hosts, err := s.Service.ListOrgHosts(ctx, p, org.ID)
+	if err != nil {
+		return nil, err
+	}
+	var apps, onHosts int
+	for _, c := range clients {
+		if c.UserPoolID == pool.ID {
+			apps++
+		}
+	}
+	for _, h := range hosts {
+		if h.UserPoolID == pool.ID {
+			onHosts++
+		}
+	}
+	pv.InUse = inUse(apps, onHosts)
+	return pv, nil
+}
+
+// inUse says why a pool used by apps applications and hosts login hosts
+// can't be deleted, or "" if it can.
+func inUse(apps, hosts int) string {
+	var parts []string
+	for _, c := range []struct {
+		n     int
+		thing string
+	}{{apps, "application"}, {hosts, "login host"}} {
+		switch {
+		case c.n == 1:
+			parts = append(parts, "1 "+c.thing)
+		case c.n > 1:
+			parts = append(parts, strconv.Itoa(c.n)+" "+c.thing+"s")
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	verb := "use"
+	if apps+hosts == 1 {
+		verb = "uses"
+	}
+	return fmt.Sprintf("%s %s this pool, so it can't be deleted. Delete them, or move them to another pool, first.", strings.Join(parts, " and "), verb)
+}
+
 // poolPage shows one of a pool's tabs.
 func (s *Server) poolPage(w http.ResponseWriter, r *http.Request, v *viewer) {
 	tab := r.PathValue("tab")
@@ -63,15 +134,25 @@ func (s *Server) poolPage(w http.ResponseWriter, r *http.Request, v *viewer) {
 		return
 	}
 	ctx, p := r.Context(), v.principal()
-	pool, org, err := s.loadPool(ctx, p, r.PathValue("pool"))
+	pv, err := s.loadPoolView(ctx, p, r.PathValue("pool"), tab)
 	if err != nil {
 		s.fail(w, r, v, err)
 		return
 	}
-	pv := &poolView{Pool: pool, Org: org, Tab: tab, Tabs: poolTabs}
-	d := pageData{Title: pool.Name + " · " + org.Name, Org: org, PoolPage: pv}
-	if tab == "" && r.URL.Query().Get("created") == "1" {
-		d.Notice = "The user pool was created. Its users sign in on the login hosts that serve it."
+	pool := pv.Pool
+	d := pageData{Title: pool.Name + " · " + pv.Org.Name, Org: pv.Org, PoolPage: pv}
+	if tab == "" {
+		// Notices are fixed text: a link can't make the page say
+		// anything else.
+		switch r.URL.Query().Get("done") {
+		case "created":
+			d.Notice = "The user pool was created. Its users sign in on the login hosts that serve it."
+		case "saved":
+			d.Notice = "Saved."
+		}
+		if r.URL.Query().Get("confirm") == "delete" && pool.Status == store.PoolActive && pv.InUse == "" {
+			pv.Confirm = "delete"
+		}
 	}
 	if tab == "users" {
 		d.Title = "Users · " + d.Title
@@ -194,10 +275,156 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request, v *viewer) {
 	seeOther(w, r, "/users/"+u.ID+"?created="+created)
 }
 
-// poolForm is the form to create a user pool, as sent.
+// poolForm is the form to create a user pool or change its settings, as
+// sent.
 type poolForm struct {
 	Name, Description                 string
 	RequireEmailVerified, MFARequired bool
+	Version                           int64
+}
+
+func formFromPool(p *admin.Pool) poolForm {
+	return poolForm{Name: p.Name, Description: p.Description, RequireEmailVerified: p.RequireEmailVerified,
+		MFARequired: p.MFARequired, Version: p.Version}
+}
+
+func readPoolForm(r *http.Request) poolForm {
+	f := poolForm{
+		Name: strings.TrimSpace(r.PostFormValue("name")), Description: strings.TrimSpace(r.PostFormValue("description")),
+		RequireEmailVerified: r.PostFormValue("require_email_verified") == "on",
+		MFARequired:          r.PostFormValue("mfa_required") == "on",
+	}
+	f.Version, _ = strconv.ParseInt(r.PostFormValue("version"), 10, 64)
+	return f
+}
+
+func (f *poolForm) input() admin.PoolInput {
+	return admin.PoolInput{Name: &f.Name, Description: &f.Description, RequireEmailVerified: &f.RequireEmailVerified, MFARequired: &f.MFARequired}
+}
+
+// poolChanges lists the settings where the saved pool differs from what
+// the admin sent.
+func poolChanges(sent, saved poolForm) []fieldChange {
+	yes := func(b bool) string {
+		if b {
+			return "required"
+		}
+		return "not required"
+	}
+	var out []fieldChange
+	for _, f := range []struct{ label, a, b string }{
+		{"Name", sent.Name, saved.Name},
+		{"Description", sent.Description, saved.Description},
+		{"Verified email", yes(sent.RequireEmailVerified), yes(saved.RequireEmailVerified)},
+		{"Two-factor sign-in", yes(sent.MFARequired), yes(saved.MFARequired)},
+	} {
+		if f.a != f.b {
+			now := f.b
+			if now == "" {
+				now = "(empty)"
+			}
+			out = append(out, fieldChange{Label: f.label, Now: now})
+		}
+	}
+	return out
+}
+
+// poolMessage shows a pool's Details tab again, with what's wrong.
+func (s *Server) poolMessage(w http.ResponseWriter, r *http.Request, v *viewer, msg string, keep func(*poolView)) {
+	pv, err := s.loadPoolView(r.Context(), v.principal(), r.PathValue("pool"), "")
+	if err != nil {
+		s.fail(w, r, v, err)
+		return
+	}
+	if keep != nil {
+		keep(pv)
+	}
+	s.render(w, r, v, http.StatusUnprocessableEntity, "pool",
+		pageData{Title: pv.Name + " · " + pv.Org.Name, Org: pv.Org, PoolPage: pv, Error: msg})
+}
+
+// savePool saves a pool's settings. A save that crosses another admin's
+// changes nothing, and shows what they changed.
+func (s *Server) savePool(w http.ResponseWriter, r *http.Request, v *viewer) {
+	id, f := r.PathValue("pool"), readPoolForm(r)
+	if _, err := s.Service.UpdatePool(r.Context(), v.principal(), id, f.Version, f.input()); err != nil {
+		ae := admin.AsError(err)
+		if ae.Status >= 500 {
+			s.fail(w, r, v, err)
+			return
+		}
+		msg := sentence(ae.Message)
+		if ae.Code == "version_mismatch" {
+			msg = "Another admin changed this pool since you opened the page, so nothing was changed. Check it and try again."
+		}
+		s.poolMessage(w, r, v, msg, func(pv *poolView) {
+			if f.Version != pv.Form.Version {
+				// The form now carries the current version, so saving
+				// again replaces their change on purpose.
+				pv.Changes = poolChanges(f, pv.Form)
+				f.Version = pv.Form.Version
+			}
+			pv.Form = f
+		})
+		return
+	}
+	seeOther(w, r, "/pools/"+id+"?done=saved")
+}
+
+// deletePool starts deleting a pool once its name is typed. The Worker
+// deletes its users in the background; the Details tab shows how that's
+// going.
+func (s *Server) deletePool(w http.ResponseWriter, r *http.Request, v *viewer) {
+	ctx, p, id := r.Context(), v.principal(), r.PathValue("pool")
+	pool, err := s.Service.GetPool(ctx, p, id)
+	if err != nil {
+		s.fail(w, r, v, err)
+		return
+	}
+	if strings.TrimSpace(r.PostFormValue("confirm_name")) != pool.Name {
+		s.poolMessage(w, r, v, "Type the pool's name exactly to delete it.", func(pv *poolView) {
+			if pv.InUse == "" {
+				pv.Confirm = "delete"
+			}
+		})
+		return
+	}
+	if _, err := s.Service.DeletePool(ctx, p, id); err != nil {
+		ae := admin.AsError(err)
+		if ae.Status >= 500 {
+			s.fail(w, r, v, err)
+			return
+		}
+		msg := sentence(ae.Message)
+		if ae.Code == "conflict" {
+			msg = "The pool is already being deleted."
+		}
+		s.poolMessage(w, r, v, msg, nil)
+		return
+	}
+	seeOther(w, r, "/pools/"+id)
+}
+
+// poolStatus is the status box of a pool being deleted, which htmx polls
+// every few seconds. Once the pool is gone, the box says so and stops
+// polling.
+func (s *Server) poolStatus(w http.ResponseWriter, r *http.Request, v *viewer) {
+	ctx, p := r.Context(), v.principal()
+	d := pageData{}
+	pool, org, err := s.loadPool(ctx, p, r.PathValue("pool"))
+	switch {
+	case err == nil:
+		d.PoolPage = &poolView{Pool: pool, Org: org}
+	case admin.AsError(err).Status == http.StatusNotFound:
+		// Gone. The org's link comes from the org itself, not the query.
+		if org, oerr := s.Service.GetOrg(ctx, p, r.URL.Query().Get("org")); oerr == nil {
+			d.Org = org
+		}
+	default:
+		s.fail(w, r, v, err)
+		return
+	}
+	s.renderBlock(w, r, v, http.StatusOK, "pool", "pool-status", d)
 }
 
 // newPoolPage is the form to create a user pool in an org.
@@ -236,5 +463,5 @@ func (s *Server) createPool(w http.ResponseWriter, r *http.Request, v *viewer) {
 			pageData{Title: "New user pool · " + org.Name, Org: org, NewPool: &f, Error: sentence(ae.Message)})
 		return
 	}
-	seeOther(w, r, "/pools/"+pool.ID+"?created=1")
+	seeOther(w, r, "/pools/"+pool.ID+"?done=created")
 }

@@ -18,7 +18,7 @@ func TestUserPagesRender(t *testing.T) {
 		t.Fatal(err)
 	}
 	org := &admin.Org{ID: "org-1", Name: "Acme", DefaultHost: "acme.login.test"}
-	pool := &admin.Pool{ID: "pool-1", OrgID: "org-1", Name: "Customers", MFARequired: true}
+	pool := &admin.Pool{ID: "pool-1", OrgID: "org-1", Name: "Customers", Status: "active", MFARequired: true, Version: 3}
 	set := true
 	user := &admin.User{ID: "user-9", PoolID: "pool-1", Email: "grace@acme.test", Status: "active", PasswordSet: &set,
 		MFAEnabled: true, Version: 7}
@@ -66,8 +66,9 @@ func TestUserPagesRender(t *testing.T) {
 		return buf.String()
 	}
 	pool.Description, pool.CreatedAt = "Acme's customers", "2026-11-30T10:00:00Z"
-	details := render("pool", pageData{Title: "x", Org: org, PoolPage: &poolView{Pool: pool, Org: org, Tabs: poolTabs}})
-	for _, w := range []string{`data-copy="pool-1"`, "Acme&#39;s customers", `href="/pools/pool-1" aria-current="page"`, `href="/pools/pool-1/users"`} {
+	details := render("pool", pageData{Title: "x", Org: org, PoolPage: &poolView{Pool: pool, Org: org, Tabs: poolTabs, Form: formFromPool(pool)}})
+	for _, w := range []string{`data-copy="pool-1"`, `value="Acme&#39;s customers"`, `href="/pools/pool-1" aria-current="page"`, `href="/pools/pool-1/users"`,
+		`action="/pools/pool-1/settings"`, `name="version" value="3"`, `name="mfa_required" checked`, `href="/pools/pool-1?confirm=delete"`} {
 		if !strings.Contains(details, w) {
 			t.Errorf("pool details lack %q", w)
 		}
@@ -82,6 +83,40 @@ func TestUserPagesRender(t *testing.T) {
 	}
 	if strings.Contains(details, "/users/user-9") || strings.Contains(users, "data-copy") {
 		t.Error("a pool tab shows the other tab's content")
+	}
+
+	if strings.Contains(details, "hx-trigger") || strings.Contains(details, "<dialog") {
+		t.Error("an active pool polls or opens a dialog")
+	}
+
+	// In use: Delete is disabled, with the reason. Asked to confirm: the
+	// dialog. A save that crossed another admin's: what they changed.
+	inUse := render("pool", pageData{Title: "x", Org: org, PoolPage: &poolView{Pool: pool, Org: org, Tabs: poolTabs,
+		Form: formFromPool(pool), InUse: "1 application and 1 login host use this pool", Changes: []fieldChange{{"Name", "Staff"}}}})
+	for _, w := range []string{"disabled", "1 application and 1 login host use this pool", "Name: <code>Staff</code>"} {
+		if !strings.Contains(inUse, w) {
+			t.Errorf("pool in use lacks %q", w)
+		}
+	}
+	confirm := render("pool", pageData{Title: "x", Org: org, PoolPage: &poolView{Pool: pool, Org: org, Tabs: poolTabs, Confirm: "delete"}})
+	if !strings.Contains(confirm, "<dialog open") || !strings.Contains(confirm, `action="/pools/pool-1/delete"`) {
+		t.Error("no delete dialog")
+	}
+
+	// Deleting: no settings, and a status box that polls until the pool
+	// is gone.
+	deleting := *pool
+	deleting.Status = "deleting"
+	page := render("pool", pageData{Title: "x", Org: org, PoolPage: &poolView{Pool: &deleting, Org: org, Tabs: poolTabs}})
+	if !strings.Contains(page, `hx-get="/pools/pool-1/status?org=org-1" hx-trigger="every 5s"`) || strings.Contains(page, `action="/pools/pool-1/settings"`) {
+		t.Errorf("deleting pool:\n%s", page)
+	}
+	var buf bytes.Buffer
+	if err := tmpls["pool"].ExecuteTemplate(&buf, "pool-status", pageData{Org: org}); err != nil {
+		t.Fatal(err)
+	}
+	if gone := buf.String(); strings.Contains(gone, "hx-trigger") || !strings.Contains(gone, `href="/orgs/org-1"`) {
+		t.Errorf("deleted pool's status:\n%s", gone)
 	}
 
 	form := render("user_new", pageData{Title: "New user", Org: org, PoolPage: &poolView{Pool: pool, Org: org}, CSRF: "tok",
@@ -106,6 +141,22 @@ func TestUserPagesRender(t *testing.T) {
 	for _, w := range []string{`href="/orgs/org-1/pools/new"`, `<a href="/pools/pool-1">Customers</a>`} {
 		if !strings.Contains(orgPage, w) {
 			t.Errorf("org page lacks %q", w)
+		}
+	}
+}
+
+func TestPoolInUse(t *testing.T) {
+	for _, c := range []struct {
+		apps, hosts int
+		want        string
+	}{
+		{0, 0, ""},
+		{0, 1, "1 login host uses this pool"},
+		{1, 1, "1 application and 1 login host use this pool"},
+		{2, 0, "2 applications use this pool"},
+	} {
+		if got := inUse(c.apps, c.hosts); !strings.HasPrefix(got, c.want) || (c.want == "") != (got == "") {
+			t.Errorf("inUse(%d, %d) = %q, want %q…", c.apps, c.hosts, got, c.want)
 		}
 	}
 }
