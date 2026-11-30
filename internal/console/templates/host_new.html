@@ -1,0 +1,24 @@
+{{define "content"}}
+<p class="crumbs"><a href="/orgs">Orgs</a> / <a href="/orgs/{{.Org.ID}}">{{.Org.Name}}</a></p>
+<h1>Add a custom domain</h1>
+{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+{{with .NewHost}}
+{{if .Supported}}
+<p>Users sign in on a host of your own domain, like <code>login.example.com</code>, which is an issuer of its own. After adding it, create the DNS record the host's Endpoints tab shows. LiteLogin then issues its certificate, which takes a few minutes.</p>
+<form method="post" action="/orgs/{{$.Org.ID}}/hosts" class="stack">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <label>Host <span class="hint">A host on your own domain, not under {{.Domain}}.</span>
+    <input name="host" value="{{.Host}}" required maxlength="253" autocomplete="off" placeholder="login.example.com"></label>
+  <label>User pool <span class="hint">The users who sign in on it. It can't be changed later.</span>
+    <select name="pool">
+      {{$pool := .Pool}}
+      {{range $.Pools}}<option value="{{.ID}}"{{if eq .ID $pool}} selected{{end}}>{{.Name}}</option>{{end}}
+    </select></label>
+  <p><button type="submit" class="button">Add login host</button> <a href="/orgs/{{$.Org.ID}}">Cancel</a></p>
+</form>
+{{else}}
+<p class="empty">This deployment doesn't serve custom domains. Turn them on with the full setup or <code>custom_hosts = true</code> (SelfHosting.md, "Custom domains"), then add hosts here.</p>
+<p><a href="/orgs/{{$.Org.ID}}">Back to {{$.Org.Name}}</a></p>
+{{end}}
+{{end}}
+{{end}}

@@ -123,7 +123,8 @@ func startConsole(t *testing.T, h *harness) *testConsole {
 	srv.URL = base
 	mail := &email.Recorder{}
 	srv.Service = &admin.Service{Store: h.st, Cursor: cursor, DefaultHostDomain: "login.test", Email: mail,
-		Hasher: crypto.NewPasswordHasher(crypto.Argon2Params{MemoryKiB: 64, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32})}
+		CustomHostTarget: "routing.cloudfront.test",
+		Hasher:           crypto.NewPasswordHasher(crypto.Argon2Params{MemoryKiB: 64, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32})}
 	client, secret := h.newClient(t, "Console", "confidential", []string{ts.URL + "/callback"}, []string{ts.URL + "/signed-out"})
 	// The secret comes from a source read at every exchange, as SSM is in
 	// Lambda: an old one in ClientSecret isn't used.
@@ -644,6 +645,130 @@ func TestConsoleOrgs(t *testing.T) {
 	res = post(consoleOrg+"/status", url.Values{"status": {"suspended"}, "confirm_name": {h.org.Name}})
 	if got, _ := h.st.GetOrg(ctx, h.org.ID); res.status != http.StatusUnprocessableEntity || got.Status != store.OrgActive {
 		t.Fatalf("suspending the console org: %d %+v\n%s", res.status, got, res.body)
+	}
+}
+
+// TestConsoleHosts adds a custom login host, changes its settings and
+// applications, and removes it, through the console's pages, with the
+// Worker's steps done by hand.
+func TestConsoleHosts(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	acme := &store.Org{ID: crypto.NewID(), Name: "Acme"}
+	pool := &store.Pool{ID: crypto.NewID(), Name: "Customers"}
+	if err := h.st.CreateOrgWithHost(ctx, acme, pool,
+		&store.LoginHost{Host: "acme.login.test", HostSettings: store.HostSettings{SessionTTL: 3600, SessionIdleTTL: 600}}); err != nil {
+		t.Fatal(err)
+	}
+	svc := &admin.Service{Store: h.st, DefaultHostDomain: "login.test"}
+	name, kind, onHost, redirects := "Shop", admin.ClientPublic, "acme.login.test", []string{"https://shop.example/callback"}
+	shop, err := svc.CreateClient(ctx, admin.Principal{Operator: true}, acme.ID,
+		admin.ClientInput{Name: &name, ClientType: &kind, Host: &onHost, RedirectURIs: &redirects})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := startConsole(t, h)
+	page := c.signIn(t, "/orgs/"+acme.ID)
+	if !strings.Contains(page.body, `<a href="/hosts/acme.login.test">acme.login.test</a>`) ||
+		!strings.Contains(page.body, `href="/orgs/`+acme.ID+`/hosts/new"`) {
+		t.Fatalf("org page:\n%s", page.body)
+	}
+	csrf := regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindStringSubmatch(page.body)[1]
+	get := func(path string) response { return fetch(t, c.browser, http.MethodGet, c.srv.URL+path, nil) }
+	post := func(path string, form url.Values) response {
+		form.Set("csrf", csrf)
+		return fetch(t, c.browser, http.MethodPost, c.srv.URL+path, form)
+	}
+
+	// Adding a host: not under the default hosts' domain; then pending,
+	// with its DNS record, polling until it's verified.
+	if res := post("/orgs/"+acme.ID+"/hosts", url.Values{"host": {"x.login.test"}, "pool": {pool.ID}}); res.status != http.StatusUnprocessableEntity ||
+		!strings.Contains(res.body, "default hosts") || !strings.Contains(res.body, `value="x.login.test"`) {
+		t.Fatalf("a host under the default domain: %d\n%s", res.status, res.body)
+	}
+	res := post("/orgs/"+acme.ID+"/hosts", url.Values{"host": {"Login.Acme.example"}, "pool": {pool.ID}})
+	if res.status != http.StatusOK || !strings.Contains(res.body, "The login host was added") ||
+		!strings.Contains(res.body, "<code>routing.cloudfront.test</code>") || !strings.Contains(res.body, `hx-trigger="every 5s"`) {
+		t.Fatalf("add host: %d\n%s", res.status, res.body)
+	}
+	const custom = "login.acme.example"
+	status := "/hosts/" + custom + "/status?org=" + acme.ID
+	if res := get(status); !strings.Contains(res.body, "Pending.") || !strings.Contains(res.body, "hx-trigger") {
+		t.Fatalf("pending status:\n%s", res.body)
+	}
+	if err := h.st.VerifyHost(ctx, custom); err != nil {
+		t.Fatal(err)
+	}
+	if res := get(status); strings.Contains(res.body, "hx-trigger") || !strings.Contains(res.body, "is verified") {
+		t.Fatalf("verified status:\n%s", res.body)
+	}
+	if res := get("/hosts/" + custom); strings.Contains(res.body, "is verified") || strings.Contains(res.body, "hx-trigger") {
+		t.Fatalf("a verified host's page shows a status:\n%s", res.body)
+	}
+
+	// Sign-in options and sessions save separately, with the version.
+	version := versionField(t, get("/hosts/"+custom).body)
+	if res := post("/hosts/"+custom+"/signin", url.Values{"version": {version}, "passkeys": {"on"}}); res.status != http.StatusOK ||
+		!strings.Contains(res.body, "Saved.") {
+		t.Fatalf("save sign-in options: %d\n%s", res.status, res.body)
+	}
+	if got, _ := h.st.GetLoginHost(ctx, custom); got.RegistrationEnabled || !got.PasskeysEnabled {
+		t.Fatalf("sign-in options %+v", got.HostSettings)
+	}
+	res = post("/hosts/"+custom+"/signin", url.Values{"version": {version}, "registration": {"on"}})
+	if res.status != http.StatusUnprocessableEntity || !strings.Contains(res.body, "Passkeys: <code>on</code>") {
+		t.Fatalf("stale save: %d\n%s", res.status, res.body)
+	}
+	sessions := get("/hosts/" + custom + "/sessions")
+	if res := post("/hosts/"+custom+"/sessions", url.Values{"version": {versionField(t, sessions.body)},
+		"session_ttl": {"3600"}, "session_idle_ttl": {"7200"}}); res.status != http.StatusUnprocessableEntity ||
+		!strings.Contains(res.body, "session_idle_ttl must be at most") || !strings.Contains(res.body, `value="7200"`) {
+		t.Fatalf("invalid lifetimes: %d\n%s", res.status, res.body)
+	}
+	res = post("/hosts/"+custom+"/sessions", url.Values{"version": {versionField(t, sessions.body)},
+		"session_ttl": {"3600"}, "session_idle_ttl": {"1800"}})
+	if got, _ := h.st.GetLoginHost(ctx, custom); res.status != http.StatusOK || got.SessionTTL != 3600 || !got.PasskeysEnabled {
+		t.Fatalf("save sessions: %d %+v", res.status, got.HostSettings)
+	}
+
+	// Applications: added and removed; an application's last host stays.
+	if res := post("/hosts/"+custom+"/apps/add", url.Values{"client": {shop.ID}}); res.status != http.StatusOK ||
+		!strings.Contains(res.body, `href="/apps/`+shop.ID+`"`) {
+		t.Fatalf("add application: %d\n%s", res.status, res.body)
+	}
+	if res := get("/hosts/" + custom + "/danger"); !strings.Contains(res.body, "1 application is on this host") ||
+		strings.Contains(res.body, "confirm=remove") {
+		t.Fatalf("danger zone with an application:\n%s", res.body)
+	}
+	if res := post("/hosts/acme.login.test/apps/remove", url.Values{"client": {shop.ID}}); res.status != http.StatusOK {
+		t.Fatalf("remove from the default host: %d\n%s", res.status, res.body)
+	}
+	if res := post("/hosts/"+custom+"/apps/remove", url.Values{"client": {shop.ID}}); res.status != http.StatusUnprocessableEntity ||
+		!strings.Contains(res.body, "only login host") {
+		t.Fatalf("removing the last host: %d\n%s", res.status, res.body)
+	}
+	post("/hosts/acme.login.test/apps/add", url.Values{"client": {shop.ID}})
+	post("/hosts/"+custom+"/apps/remove", url.Values{"client": {shop.ID}})
+
+	// The default host can't be removed; the custom one, once its name is
+	// typed, is removed in the background.
+	if res := get("/hosts/acme.login.test/danger"); !strings.Contains(res.body, "default login host can") {
+		t.Fatalf("default host's danger zone:\n%s", res.body)
+	}
+	if res := post("/hosts/"+custom+"/remove", url.Values{"confirm_host": {"login.acme"}}); res.status != http.StatusUnprocessableEntity ||
+		!strings.Contains(res.body, "<dialog open") {
+		t.Fatalf("remove with the wrong name: %d\n%s", res.status, res.body)
+	}
+	res = post("/hosts/"+custom+"/remove", url.Values{"confirm_host": {custom}})
+	if res.status != http.StatusOK || !strings.Contains(res.body, "Removing.") || !strings.Contains(res.body, "hx-trigger") {
+		t.Fatalf("remove: %d\n%s", res.status, res.body)
+	}
+	if err := h.st.DeleteRemovedHost(ctx, custom); err != nil {
+		t.Fatal(err)
+	}
+	if res := get(status); strings.Contains(res.body, "hx-trigger") || !strings.Contains(res.body, "The login host was removed.") ||
+		!strings.Contains(res.body, `href="/orgs/`+acme.ID+`"`) {
+		t.Fatalf("removed status:\n%s", res.body)
 	}
 }
 

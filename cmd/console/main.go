@@ -110,6 +110,9 @@ func runLambda(logger *slog.Logger) error {
 		Store: st, Hasher: crypto.NewPasswordHasher(crypto.DefaultArgon2Params),
 		Cursor:            &admin.KMSCursors{KMS: kms.NewFromConfig(cfg), KeyID: env[envCursorKey]},
 		DefaultHostDomain: domain, Log: logger,
+		// Where custom hosts' CNAMEs point; unset, the console says the
+		// deployment doesn't serve custom domains.
+		CustomHostTarget: os.Getenv("LITELOGIN_ROUTING_ENDPOINT"),
 	}
 	// Invites and two-factor reset notices are sent only when email is
 	// configured, as in the Admin API.

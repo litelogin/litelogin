@@ -157,6 +157,10 @@ type pageData struct {
 
 	// OrgEdit is the org page's settings and Danger zone; NewOrg the form
 	// to create an org, whose host is a label under HostDomain.
+	// HostPage is a login host's page; NewHost the form to add one.
+	HostPage *hostView
+	NewHost  *newHost
+
 	OrgEdit    *orgEdit
 	NewOrg     *orgForm
 	HostDomain string

@@ -382,6 +382,7 @@ module "console" {
   email_from                 = module.email.from_address
   ses_configuration_set_name = module.email.configuration_set_name
   ses_configuration_set_arn  = module.email.configuration_set_arn
+  custom_host_target         = local.custom_hosts ? module.edge.routing_endpoint : ""
   reduced_metrics            = local.reduced_metrics
 }
 
