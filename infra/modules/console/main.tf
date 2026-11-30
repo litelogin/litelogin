@@ -123,6 +123,19 @@ variable "cursor_key_arn" {
   type        = string
 }
 
+variable "email_from" {
+  description = "Sender address of user invites and notices."
+  type        = string
+}
+
+variable "ses_configuration_set_name" {
+  type = string
+}
+
+variable "ses_configuration_set_arn" {
+  type = string
+}
+
 variable "system_log_level" {
   type    = string
   default = "INFO"
@@ -154,15 +167,17 @@ data "aws_iam_policy_document" "console" {
     resources = [var.config_table_arn, "${var.config_table_arn}/index/*"]
   }
 
-  # And change it, as the Admin API does: applications so far. Writes are
-  # transactions, whose items need these actions.
+  # And change it, as the Admin API does: applications and users so far.
+  # Writes are transactions, whose items need these actions.
   statement {
     actions   = ["dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem", "dynamodb:ConditionCheckItem"]
     resources = [var.config_table_arn]
   }
 
-  # Its own items in the Session table, and no others: a console can't
-  # read or end a login host's sessions or tokens.
+  # Its own items in the Session table. Beyond them it can only add invite
+  # tokens and list sessions' metadata (below): a console can't read or
+  # end a login host's sessions or tokens, except by signing a user out
+  # everywhere (auth_version, in the Config table).
   statement {
     actions   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"]
     resources = [var.session_table_arn]
@@ -170,6 +185,30 @@ data "aws_iam_policy_document" "console" {
       test     = "ForAllValues:StringLike"
       variable = "dynamodb:LeadingKeys"
       values   = ["CONSOLE_LOGIN#*", "CONSOLE_SESSION#*"]
+    }
+  }
+
+  # Inviting a user creates their invite token (OTT#{hash}). Only new
+  # items: it can't read, change or delete anyone's tokens.
+  statement {
+    actions   = ["dynamodb:PutItem"]
+    resources = [var.session_table_arn]
+    condition {
+      test     = "ForAllValues:StringLike"
+      variable = "dynamodb:LeadingKeys"
+      values   = ["OTT#*"]
+    }
+  }
+
+  # A user's Sessions tab lists their sessions from GSI1 (USER#{user}),
+  # which holds no token: client, times, IP address and user agent.
+  statement {
+    actions   = ["dynamodb:Query"]
+    resources = ["${var.session_table_arn}/index/GSI1"]
+    condition {
+      test     = "ForAllValues:StringLike"
+      variable = "dynamodb:LeadingKeys"
+      values   = ["USER#*"]
     }
   }
 
@@ -193,6 +232,22 @@ data "aws_iam_policy_document" "console" {
       test     = "StringEquals"
       variable = "kms:MacAlgorithm"
       values   = ["HMAC_SHA_256"]
+    }
+  }
+
+  # User invites and two-factor reset notices, from the environment's
+  # address only. identity/* because in the SES sandbox the recipient's
+  # identity is authorized too.
+  statement {
+    actions = ["ses:SendEmail"]
+    resources = [
+      "arn:aws:ses:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:identity/*",
+      var.ses_configuration_set_arn,
+    ]
+    condition {
+      test     = "StringEquals"
+      variable = "ses:FromAddress"
+      values   = [var.email_from]
     }
   }
 
@@ -223,6 +278,8 @@ module "console" {
     LITELOGIN_CURSOR_KMS_KEY           = var.cursor_key_arn
     LITELOGIN_DEFAULT_HOST_DOMAIN      = var.domain
     LITELOGIN_ORIGIN_SECRET_HASHES     = join(",", var.origin_secret_hashes)
+    LITELOGIN_EMAIL_FROM               = var.email_from
+    LITELOGIN_SES_CONFIGURATION        = var.ses_configuration_set_name
   }, var.reduced_metrics ? { LITELOGIN_METRICS = "reduced" } : {})
 }
 

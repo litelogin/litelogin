@@ -17,6 +17,7 @@ import (
 	"github.com/litelogin/litelogin/internal/admin"
 	"github.com/litelogin/litelogin/internal/console"
 	"github.com/litelogin/litelogin/internal/crypto"
+	"github.com/litelogin/litelogin/internal/email"
 	"github.com/litelogin/litelogin/internal/httpx"
 	"github.com/litelogin/litelogin/internal/store"
 )
@@ -104,6 +105,8 @@ func TestConsoleSignIn(t *testing.T) {
 type testConsole struct {
 	srv               *httptest.Server
 	browser, noFollow *http.Client
+	// mail records what the console's service emails, such as invites.
+	mail *email.Recorder
 	// signIn opens path on the console, and signs in at the login host.
 	signIn func(t *testing.T, path string) response
 }
@@ -118,7 +121,9 @@ func startConsole(t *testing.T, h *harness) *testConsole {
 	base, _ := url.Parse(ts.URL)
 	cursor, _ := admin.NewCursorSigner(bytes.Repeat([]byte("k"), 32))
 	srv.URL = base
-	srv.Service = &admin.Service{Store: h.st, Cursor: cursor, DefaultHostDomain: "login.test"}
+	mail := &email.Recorder{}
+	srv.Service = &admin.Service{Store: h.st, Cursor: cursor, DefaultHostDomain: "login.test", Email: mail,
+		Hasher: crypto.NewPasswordHasher(crypto.Argon2Params{MemoryKiB: 64, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32})}
 	client, secret := h.newClient(t, "Console", "confidential", []string{ts.URL + "/callback"}, []string{ts.URL + "/signed-out"})
 	// The secret comes from a source read at every exchange, as SSM is in
 	// Lambda: an old one in ClientSecret isn't used.
@@ -135,6 +140,7 @@ func startConsole(t *testing.T, h *harness) *testConsole {
 	jar, _ := cookiejar.New(nil)
 	c := &testConsole{
 		srv:     ts,
+		mail:    mail,
 		browser: &http.Client{Transport: h.base, Jar: jar, Timeout: 10 * time.Second},
 		noFollow: &http.Client{Transport: h.base, Jar: jar, Timeout: 10 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
@@ -296,6 +302,142 @@ func TestConsoleApplications(t *testing.T) {
 	if _, err := h.st.GetClient(ctx, id); res.status != http.StatusOK || !strings.Contains(res.body, "The application was deleted.") ||
 		!errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("delete: %d %v\n%s", res.status, err, res.body)
+	}
+}
+
+// TestConsoleUsers creates, finds, changes and deletes users through the
+// console's pages, as a browser without JavaScript would.
+func TestConsoleUsers(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	acme := &store.Org{ID: crypto.NewID(), Name: "Acme"}
+	pool := &store.Pool{ID: crypto.NewID(), Name: "Customers"}
+	if err := h.st.CreateOrgWithHost(ctx, acme, pool,
+		&store.LoginHost{Host: "acme.login.test", HostSettings: store.HostSettings{SessionTTL: 3600, SessionIdleTTL: 600}}); err != nil {
+		t.Fatal(err)
+	}
+	c := startConsole(t, h)
+	base := c.srv.URL
+	page := c.signIn(t, "/orgs/"+acme.ID+"/users/new")
+	if page.status != http.StatusOK || !strings.Contains(page.body, "<h1>New user") {
+		t.Fatalf("new user page: %d\n%s", page.status, page.body)
+	}
+	csrf := regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindStringSubmatch(page.body)[1]
+	post := func(t *testing.T, path string, form url.Values) response {
+		t.Helper()
+		form.Set("csrf", csrf)
+		return fetch(t, c.browser, http.MethodPost, base+path, form)
+	}
+	get := func(t *testing.T, path string) response {
+		t.Helper()
+		return fetch(t, c.browser, http.MethodGet, base+path, nil)
+	}
+
+	// A form that isn't valid comes back with what's wrong, as typed, but
+	// never with the password.
+	res := post(t, "/orgs/"+acme.ID+"/users", url.Values{"pool": {pool.ID}, "email": {"grace@acme.test"},
+		"mode": {"password"}, "password": {"short"}})
+	if res.status != http.StatusUnprocessableEntity || !strings.Contains(res.body, "at least 8 characters") ||
+		!strings.Contains(res.body, `value="grace@acme.test"`) || strings.Contains(res.body, `value="short"`) {
+		t.Fatalf("invalid user: %d\n%s", res.status, res.body)
+	}
+	// A pool of another org isn't offered, and isn't accepted.
+	if res := post(t, "/orgs/"+acme.ID+"/users", url.Values{"pool": {h.pool.ID}, "email": {"x@acme.test"},
+		"mode": {"password"}, "password": {"long enough"}}); res.status != http.StatusUnprocessableEntity {
+		t.Fatalf("another org's pool: %d\n%s", res.status, res.body)
+	}
+
+	// With a password, and by invitation.
+	res = post(t, "/orgs/"+acme.ID+"/users", url.Values{"pool": {pool.ID}, "email": {"Grace@acme.test"},
+		"mode": {"password"}, "password": {"long enough"}, "email_verified": {"on"}})
+	if res.status != http.StatusOK || !strings.Contains(res.body, "The user was created.") || !strings.Contains(res.body, "grace@acme.test") {
+		t.Fatalf("create user: %d\n%s", res.status, res.body)
+	}
+	res = post(t, "/orgs/"+acme.ID+"/users", url.Values{"pool": {pool.ID}, "email": {"alan@acme.test"}, "mode": {"invite"}})
+	if res.status != http.StatusOK || !strings.Contains(res.body, "emailed an invite") {
+		t.Fatalf("invite user: %d\n%s", res.status, res.body)
+	}
+	if m := c.mail.Messages(); len(m) != 1 || m[0].To != "alan@acme.test" || !strings.Contains(m[0].Text, "https://acme.login.test/") {
+		t.Fatalf("invite email %+v", m)
+	}
+
+	// The list searches by the start of the email.
+	list := get(t, "/orgs/"+acme.ID+"/users?q=GR")
+	if !strings.Contains(list.body, "grace@acme.test") || strings.Contains(list.body, "alan@acme.test") {
+		t.Fatalf("search:\n%s", list.body)
+	}
+	id := regexp.MustCompile(`href="/users/([^"/]+)">grace@`).FindStringSubmatch(list.body)
+	if id == nil {
+		t.Fatalf("no link to the user:\n%s", list.body)
+	}
+	userPath := "/users/" + id[1]
+
+	// Email verification saves with the version, and a stale one fails.
+	profile := get(t, userPath)
+	if !strings.Contains(profile.body, "(verified)") {
+		t.Fatalf("profile:\n%s", profile.body)
+	}
+	version := versionField(t, profile.body)
+	if res := post(t, userPath+"/email-verified", url.Values{"version": {version}, "email_verified": {"false"}}); res.status != http.StatusOK ||
+		!strings.Contains(res.body, "(not verified)") {
+		t.Fatalf("unverify: %d\n%s", res.status, res.body)
+	}
+	if res := post(t, userPath+"/email-verified", url.Values{"version": {version}, "email_verified": {"true"}}); res.status != http.StatusUnprocessableEntity ||
+		!strings.Contains(res.body, "Another admin changed this user") {
+		t.Fatalf("stale save: %d\n%s", res.status, res.body)
+	}
+
+	// A new password signs the user out everywhere.
+	before, _ := h.st.GetUser(ctx, id[1])
+	security := get(t, userPath+"/security")
+	if res := post(t, userPath+"/password", url.Values{"version": {versionField(t, security.body)},
+		"password": {"another one"}, "password_again": {"another two"}}); res.status != http.StatusUnprocessableEntity ||
+		!strings.Contains(res.body, "The passwords don&#39;t match.") {
+		t.Fatalf("mismatched passwords: %d\n%s", res.status, res.body)
+	}
+	res = post(t, userPath+"/password", url.Values{"version": {versionField(t, security.body)},
+		"password": {"another one"}, "password_again": {"another one"}})
+	after, _ := h.st.GetUser(ctx, id[1])
+	if res.status != http.StatusOK || !strings.Contains(res.body, "The password was set") ||
+		after.PasswordHash == before.PasswordHash || after.AuthVersion == before.AuthVersion {
+		t.Fatalf("set password: %d\n%s", res.status, res.body)
+	}
+
+	// Signing out everywhere, from the sessions tab.
+	if s := get(t, userPath+"/sessions?confirm=revoke"); !strings.Contains(s.body, "<dialog open") {
+		t.Fatalf("sessions tab:\n%s", s.body)
+	}
+	res = post(t, userPath+"/sessions/revoke", url.Values{})
+	if again, _ := h.st.GetUser(ctx, id[1]); res.status != http.StatusOK || again.AuthVersion == after.AuthVersion {
+		t.Fatalf("revoke: %d\n%s", res.status, res.body)
+	}
+
+	// Disable, enable, and delete once the email is typed.
+	post(t, userPath+"/status", url.Values{"status": {"disabled"}})
+	if got, _ := h.st.GetUser(ctx, id[1]); got.Status != store.UserDisabled {
+		t.Fatalf("status after disabling: %s", got.Status)
+	}
+	post(t, userPath+"/status", url.Values{"status": {"active"}})
+	if got, _ := h.st.GetUser(ctx, id[1]); got.Status != store.UserActive {
+		t.Fatalf("status after enabling: %s", got.Status)
+	}
+	if res := post(t, userPath+"/delete", url.Values{"confirm_email": {"alan@acme.test"}}); res.status != http.StatusUnprocessableEntity ||
+		!strings.Contains(res.body, "<dialog open") {
+		t.Fatalf("delete with the wrong email: %d\n%s", res.status, res.body)
+	}
+	res = post(t, userPath+"/delete", url.Values{"confirm_email": {"grace@acme.test"}})
+	if _, err := h.st.GetUser(ctx, id[1]); res.status != http.StatusOK || !strings.Contains(res.body, "The user was deleted.") ||
+		!errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("delete: %d %v\n%s", res.status, err, res.body)
+	}
+
+	// A user of another org is reachable too: every console admin is an
+	// operator. A user that doesn't exist isn't.
+	if res := get(t, "/users/"+h.user.ID); res.status != http.StatusOK || !strings.Contains(res.body, "This is you.") {
+		t.Fatalf("the admin's own page: %d\n%s", res.status, res.body)
+	}
+	if res := get(t, "/users/"+crypto.NewID()); res.status != http.StatusNotFound {
+		t.Fatalf("no such user: %d", res.status)
 	}
 }
 

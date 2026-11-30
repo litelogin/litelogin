@@ -142,6 +142,20 @@ func (s *Server) Handler() http.Handler {
 	page("POST /apps/{client}/hosts/add", s.addClientHost)
 	page("POST /apps/{client}/hosts/remove", s.removeClientHost)
 
+	page("GET /orgs/{org}/users", s.users)
+	page("GET /orgs/{org}/users/new", s.newUserPage)
+	page("POST /orgs/{org}/users", s.createUser)
+	page("GET /users/{user}", s.userPage)
+	page("GET /users/{user}/{tab}", s.userPage)
+	page("POST /users/{user}/email-verified", s.setEmailVerified)
+	page("POST /users/{user}/password", s.setUserPassword)
+	page("POST /users/{user}/mfa-reset", s.resetUserMFA)
+	page("POST /users/{user}/passkeys/delete", s.deleteUserPasskey)
+	page("POST /users/{user}/identities/unlink", s.unlinkUserIdentity)
+	page("POST /users/{user}/sessions/revoke", s.revokeUserSessions)
+	page("POST /users/{user}/status", s.setUserStatus)
+	page("POST /users/{user}/delete", s.deleteUser)
+
 	page("/", s.notFound)
 
 	// Cross-origin POSTs are refused before anything else, by

@@ -1,0 +1,33 @@
+{{define "content"}}
+<p class="crumbs"><a href="/orgs">Orgs</a> / <a href="/orgs/{{.Org.ID}}">{{.Org.Name}}</a> / <a href="/orgs/{{.Org.ID}}/users">Users</a></p>
+<h1>New user</h1>
+{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+{{with .NewUser}}
+<form method="post" action="/orgs/{{$.Org.ID}}/users" class="stack">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <label>User pool
+    <select name="pool">
+      {{$pool := .Pool}}
+      {{range $.Pools}}<option value="{{.ID}}"{{if eq .ID $pool}} selected{{end}}>{{.Name}}</option>{{end}}
+    </select></label>
+  <label>Email <input type="email" name="email" value="{{.Email}}" required maxlength="254" autocomplete="off"></label>
+  <fieldset>
+    <legend>Password</legend>
+    <label class="check"><input type="radio" name="mode" value="invite"{{if eq .Mode "invite"}} checked{{end}}>
+      Email an invite <span class="hint">The user chooses a password from a link that works for 7 days. Choosing it verifies their email.</span></label>
+    <label class="check"><input type="radio" name="mode" value="password"{{if eq .Mode "password"}} checked{{end}}>
+      Set a password <span class="hint">Give it to the user yourself.</span></label>
+  </fieldset>
+  <label>Invite link's login host <span class="hint">For an invite. It must serve the user pool.</span>
+    <select name="host">
+      {{$host := .Host}}
+      <option value=""{{if not $host}} selected{{end}}>The org's default host</option>
+      {{range $.Hosts}}<option value="{{.Host}}"{{if eq .Host $host}} selected{{end}}>{{.Host}}</option>{{end}}
+    </select></label>
+  <label>Password <span class="hint">To set a password. At least 8 characters.</span>
+    <input type="password" name="password" autocomplete="new-password" minlength="8"></label>
+  <label class="check"><input type="checkbox" name="email_verified"{{if .EmailVerified}} checked{{end}}> The email is verified <span class="hint">With a set password only.</span></label>
+  <p><button type="submit" class="button">Create user</button> <a href="/orgs/{{$.Org.ID}}/users">Cancel</a></p>
+</form>
+{{end}}
+{{end}}
