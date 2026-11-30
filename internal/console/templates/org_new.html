@@ -1,0 +1,23 @@
+{{define "content"}}
+<p class="crumbs"><a href="/orgs">Orgs</a></p>
+<h1>New org</h1>
+{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+{{with .NewOrg}}
+<p>An org gets a default user pool and a default login host, where its users sign in. Add applications to it next.</p>
+<form method="post" action="/orgs" class="stack">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <label>Name <input name="name" value="{{.Name}}" required maxlength="100"></label>
+  <label>Description <input name="description" value="{{.Description}}" maxlength="500"></label>
+  <label>Login host <span class="hint">The default login host is <code>label.{{$.HostDomain}}</code>. Leave the label empty to make it from the name. It can't be changed later.</span>
+    <input name="host_label" value="{{.HostLabel}}" maxlength="63" autocomplete="off" placeholder="acme"></label>
+  <fieldset>
+    <legend>Sign-in on the login host</legend>
+    <label class="check"><input type="checkbox" name="registration"{{if .Registration}} checked{{end}}>
+      Anyone can register <span class="hint">Off: users are created by admins or invited.</span></label>
+    <label class="check"><input type="checkbox" name="passkeys"{{if .Passkeys}} checked{{end}}>
+      Passkeys</label>
+  </fieldset>
+  <p><button type="submit" class="button">Create org</button> <a href="/orgs">Cancel</a></p>
+</form>
+{{end}}
+{{end}}

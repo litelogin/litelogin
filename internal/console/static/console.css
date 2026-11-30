@@ -257,6 +257,7 @@ form.inline { display: flex; gap: 8px; max-width: 640px; }
 form.inline .button { box-shadow: none; }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 16px; }
 .toolbar form.inline { flex: 1; }
+.toolbar h1 { margin: 0; }
 
 /* ---- Confirmation dialogs and the danger zone ---- */
 dialog.confirm {

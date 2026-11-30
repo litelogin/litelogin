@@ -561,6 +561,92 @@ func TestConsolePools(t *testing.T) {
 	}
 }
 
+// TestConsoleOrgs creates an org, changes its settings, and suspends and
+// reactivates it, through the console's pages. The console's own org
+// can't be suspended there.
+func TestConsoleOrgs(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	c := startConsole(t, h)
+	page := c.signIn(t, "/orgs/new")
+	csrf := regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindStringSubmatch(page.body)
+	if page.status != http.StatusOK || csrf == nil || !strings.Contains(page.body, "<h1>New org") {
+		t.Fatalf("new org page: %d\n%s", page.status, page.body)
+	}
+	get := func(path string) response { return fetch(t, c.browser, http.MethodGet, c.srv.URL+path, nil) }
+	post := func(path string, form url.Values) response {
+		form.Set("csrf", csrf[1])
+		return fetch(t, c.browser, http.MethodPost, c.srv.URL+path, form)
+	}
+	if res := get("/orgs"); !strings.Contains(res.body, `href="/orgs/new"`) {
+		t.Fatalf("orgs page has no New org button:\n%s", res.body)
+	}
+
+	// The console's host label is reserved; the form comes back as typed.
+	res := post("/orgs", url.Values{"name": {"Acme"}, "host_label": {"console"}, "passkeys": {"on"}})
+	if res.status != http.StatusUnprocessableEntity || !strings.Contains(res.body, "admin console") ||
+		!strings.Contains(res.body, `name="host_label" value="console"`) || !strings.Contains(res.body, `name="passkeys" checked`) {
+		t.Fatalf("reserved label: %d\n%s", res.status, res.body)
+	}
+
+	// Creating it makes the org, its default pool and its login host.
+	res = post("/orgs", url.Values{"name": {"Acme"}, "description": {"Acme Corp"}, "host_label": {"acme"}, "passkeys": {"on"}})
+	if res.status != http.StatusOK || !strings.Contains(res.body, "The org was created") || !strings.Contains(res.body, "acme.login.test") {
+		t.Fatalf("create org: %d\n%s", res.status, res.body)
+	}
+	host, err := h.st.GetLoginHost(ctx, "acme.login.test")
+	if err != nil || host.RegistrationEnabled || !host.PasskeysEnabled {
+		t.Fatalf("default host %+v %v", host, err)
+	}
+	orgID := host.OrgID
+	if pools, err := h.st.ListPools(ctx, orgID); err != nil || len(pools) != 1 || pools[0].ID != host.PoolID {
+		t.Fatalf("default pool %+v %v", pools, err)
+	}
+	if res := post("/orgs", url.Values{"name": {"Acme 2"}, "host_label": {"acme"}}); res.status != http.StatusUnprocessableEntity ||
+		!strings.Contains(res.body, "is taken") {
+		t.Fatalf("taken label: %d\n%s", res.status, res.body)
+	}
+
+	// Settings save with the version; a stale save shows what changed.
+	orgPath := "/orgs/" + orgID
+	version := versionField(t, get(orgPath).body)
+	if res := post(orgPath+"/settings", url.Values{"version": {version}, "name": {"Acme Inc"}, "description": {"Acme Corp"}}); res.status != http.StatusOK ||
+		!strings.Contains(res.body, "Saved.") || !strings.Contains(res.body, "<h1>Acme Inc") {
+		t.Fatalf("save org: %d\n%s", res.status, res.body)
+	}
+	res = post(orgPath+"/settings", url.Values{"version": {version}, "name": {"Acme Old"}, "description": {"Acme Corp"}})
+	if res.status != http.StatusUnprocessableEntity || !strings.Contains(res.body, "Name: <code>Acme Inc</code>") ||
+		!strings.Contains(res.body, `value="Acme Old"`) {
+		t.Fatalf("stale save: %d\n%s", res.status, res.body)
+	}
+
+	// Suspending needs the name typed; reactivating doesn't.
+	if res := post(orgPath+"/status", url.Values{"status": {"suspended"}, "confirm_name": {"Acme"}}); res.status != http.StatusUnprocessableEntity ||
+		!strings.Contains(res.body, "<dialog open") {
+		t.Fatalf("suspend with the wrong name: %d\n%s", res.status, res.body)
+	}
+	res = post(orgPath+"/status", url.Values{"status": {"suspended"}, "confirm_name": {"Acme Inc"}})
+	if got, _ := h.st.GetOrg(ctx, orgID); res.status != http.StatusOK || got.Status != store.OrgSuspended ||
+		!strings.Contains(res.body, "The org was suspended") {
+		t.Fatalf("suspend: %d %+v\n%s", res.status, got, res.body)
+	}
+	res = post(orgPath+"/status", url.Values{"status": {"active"}})
+	if got, _ := h.st.GetOrg(ctx, orgID); res.status != http.StatusOK || got.Status != store.OrgActive {
+		t.Fatalf("reactivate: %d %+v\n%s", res.status, got, res.body)
+	}
+
+	// The console's own org: the button is disabled, and a POST is
+	// refused.
+	consoleOrg := "/orgs/" + h.org.ID
+	if res := get(consoleOrg); !strings.Contains(res.body, "console's own org") || strings.Contains(res.body, "confirm=suspend") {
+		t.Fatalf("console org page:\n%s", res.body)
+	}
+	res = post(consoleOrg+"/status", url.Values{"status": {"suspended"}, "confirm_name": {h.org.Name}})
+	if got, _ := h.st.GetOrg(ctx, h.org.ID); res.status != http.StatusUnprocessableEntity || got.Status != store.OrgActive {
+		t.Fatalf("suspending the console org: %d %+v\n%s", res.status, got, res.body)
+	}
+}
+
 func versionField(t *testing.T, body string) string {
 	t.Helper()
 	m := regexp.MustCompile(`name="version" value="(\d+)"`).FindStringSubmatch(body)

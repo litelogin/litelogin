@@ -1,11 +1,18 @@
 package console
 
 import (
+	"context"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 
 	"github.com/litelogin/litelogin/internal/admin"
+	"github.com/litelogin/litelogin/internal/store"
 )
+
+// Org pages: the list of orgs, a form to create one, and an org's page,
+// which ends with its settings and a Danger zone (suspend or reactivate).
 
 // orgs lists every org, a page at a time.
 func (s *Server) orgs(w http.ResponseWriter, r *http.Request, v *viewer) {
@@ -21,28 +28,219 @@ func (s *Server) orgs(w http.ResponseWriter, r *http.Request, v *viewer) {
 	s.render(w, r, v, http.StatusOK, "orgs", d)
 }
 
-// org shows an org with its pools, applications and login hosts.
+// orgEdit is the org page's settings form and Danger zone.
+type orgEdit struct {
+	Form    orgForm
+	Changes []fieldChange
+	// Confirm opens the suspend dialog.
+	Confirm string
+	// System: the console's own org, which the console can't suspend:
+	// that would sign every admin out of it.
+	System bool
+}
+
+// orgForm is the form to create an org or change its settings, as sent.
+type orgForm struct {
+	Name, Description, HostLabel string
+	Registration, Passkeys       bool // create only
+	Version                      int64
+}
+
+// loadOrgPage reads what the org page shows.
+func (s *Server) loadOrgPage(ctx context.Context, p admin.Principal, id string) (pageData, error) {
+	org, err := s.Service.GetOrg(ctx, p, id)
+	if err != nil {
+		return pageData{}, err
+	}
+	d := pageData{Title: org.Name, Org: org, OrgEdit: &orgEdit{
+		Form: orgForm{Name: org.Name, Description: org.Description, Version: org.Version},
+	}}
+	if d.Pools, err = s.Service.ListPools(ctx, p, id); err != nil {
+		return d, err
+	}
+	if d.Clients, err = s.Service.ListClients(ctx, p, id); err != nil {
+		return d, err
+	}
+	if d.Hosts, err = s.Service.ListOrgHosts(ctx, p, id); err != nil {
+		return d, err
+	}
+	if d.OrgEdit.System, err = s.isConsoleOrg(ctx, p, id); err != nil {
+		return d, err
+	}
+	return d, nil
+}
+
+// isConsoleOrg reports whether an org is the console's own: the org of
+// the console client's pool.
+func (s *Server) isConsoleOrg(ctx context.Context, p admin.Principal, orgID string) (bool, error) {
+	poolID, err := s.consolePool(ctx)
+	if err != nil {
+		return false, err
+	}
+	pool, err := s.Service.GetPool(ctx, p, poolID)
+	if err != nil {
+		return false, err
+	}
+	return pool.OrgID == orgID, nil
+}
+
+// org shows an org with its applications, login hosts and pools, and its
+// settings.
 func (s *Server) org(w http.ResponseWriter, r *http.Request, v *viewer) {
+	d, err := s.loadOrgPage(r.Context(), v.principal(), r.PathValue("org"))
+	if err != nil {
+		s.fail(w, r, v, err)
+		return
+	}
+	q := r.URL.Query()
+	// Notices are fixed text: a link can't make the page say anything
+	// else.
+	d.Notice = map[string]string{
+		"app":         "The application was deleted.",
+		"created":     "The org was created, with its default user pool and login host.",
+		"saved":       "Saved.",
+		"suspended":   "The org was suspended. Its users can't sign in.",
+		"reactivated": "The org was reactivated.",
+	}[q.Get("deleted")+q.Get("done")]
+	if q.Get("confirm") == "suspend" && d.Org.Status == store.OrgActive && !d.OrgEdit.System {
+		d.OrgEdit.Confirm = "suspend"
+	}
+	s.render(w, r, v, http.StatusOK, "org", d)
+}
+
+// orgMessage shows the org page again, with what's wrong.
+func (s *Server) orgMessage(w http.ResponseWriter, r *http.Request, v *viewer, msg string, keep func(*pageData)) {
+	d, err := s.loadOrgPage(r.Context(), v.principal(), r.PathValue("org"))
+	if err != nil {
+		s.fail(w, r, v, err)
+		return
+	}
+	if keep != nil {
+		keep(&d)
+	}
+	d.Error = msg
+	s.render(w, r, v, http.StatusUnprocessableEntity, "org", d)
+}
+
+// saveOrg saves an org's name and description. A save that crosses
+// another admin's changes nothing, and shows what they changed.
+func (s *Server) saveOrg(w http.ResponseWriter, r *http.Request, v *viewer) {
+	id := r.PathValue("org")
+	f := orgForm{Name: strings.TrimSpace(r.PostFormValue("name")), Description: strings.TrimSpace(r.PostFormValue("description"))}
+	f.Version, _ = strconv.ParseInt(r.PostFormValue("version"), 10, 64)
+	if _, err := s.Service.UpdateOrg(r.Context(), v.principal(), id, f.Version,
+		admin.OrgInput{Name: &f.Name, Description: &f.Description}); err != nil {
+		ae := admin.AsError(err)
+		if ae.Status >= 500 {
+			s.fail(w, r, v, err)
+			return
+		}
+		msg := sentence(ae.Message)
+		if ae.Code == "version_mismatch" {
+			msg = "Another admin changed this org since you opened the page, so nothing was changed. Check it and try again."
+		}
+		s.orgMessage(w, r, v, msg, func(d *pageData) {
+			saved := d.OrgEdit.Form
+			if f.Version != saved.Version {
+				for _, c := range []struct{ label, a, b string }{
+					{"Name", f.Name, saved.Name}, {"Description", f.Description, saved.Description},
+				} {
+					if c.a != c.b {
+						now := c.b
+						if now == "" {
+							now = "(empty)"
+						}
+						d.OrgEdit.Changes = append(d.OrgEdit.Changes, fieldChange{Label: c.label, Now: now})
+					}
+				}
+				// The form now carries the current version, so saving
+				// again replaces their change on purpose.
+				f.Version = saved.Version
+			}
+			d.OrgEdit.Form = f
+		})
+		return
+	}
+	seeOther(w, r, "/orgs/"+id+"?done=saved")
+}
+
+// setOrgStatus suspends an org once its name is typed, or reactivates it.
+// The console's own org can't be suspended here.
+func (s *Server) setOrgStatus(w http.ResponseWriter, r *http.Request, v *viewer) {
 	ctx, p, id := r.Context(), v.principal(), r.PathValue("org")
 	org, err := s.Service.GetOrg(ctx, p, id)
 	if err != nil {
 		s.fail(w, r, v, err)
 		return
 	}
-	d := pageData{Title: org.Name, Org: org}
-	// The notice is fixed text: a link can't make the page say anything
-	// else.
-	if r.URL.Query().Get("deleted") == "app" {
-		d.Notice = "The application was deleted."
-	}
-	if d.Pools, err = s.Service.ListPools(ctx, p, id); err == nil {
-		if d.Clients, err = s.Service.ListClients(ctx, p, id); err == nil {
-			d.Hosts, err = s.Service.ListOrgHosts(ctx, p, id)
+	status, done := r.PostFormValue("status"), ""
+	switch status {
+	case store.OrgSuspended:
+		system, err := s.isConsoleOrg(ctx, p, id)
+		if err != nil {
+			s.fail(w, r, v, err)
+			return
 		}
-	}
-	if err != nil {
-		s.fail(w, r, v, err)
+		if system {
+			s.orgMessage(w, r, v, "This is the console's own org: suspending it would sign every admin out. Use the CLI if you really mean to.", nil)
+			return
+		}
+		if strings.TrimSpace(r.PostFormValue("confirm_name")) != org.Name {
+			s.orgMessage(w, r, v, "Type the org's name exactly to suspend it.", func(d *pageData) { d.OrgEdit.Confirm = "suspend" })
+			return
+		}
+		done = "suspended"
+	case store.OrgActive:
+		done = "reactivated"
+	default:
+		s.orgMessage(w, r, v, "Choose whether to suspend or reactivate the org.", nil)
 		return
 	}
-	s.render(w, r, v, http.StatusOK, "org", d)
+	if _, err := s.Service.SetOrgStatus(ctx, p, id, status, org.Version); err != nil {
+		ae := admin.AsError(err)
+		if ae.Status >= 500 {
+			s.fail(w, r, v, err)
+			return
+		}
+		msg := sentence(ae.Message)
+		if ae.Code == "version_mismatch" {
+			msg = "Another admin changed this org since you opened the page, so nothing was changed. Check it and try again."
+		}
+		s.orgMessage(w, r, v, msg, nil)
+		return
+	}
+	seeOther(w, r, "/orgs/"+id+"?done="+done)
+}
+
+// newOrgPage is the form to create an org.
+func (s *Server) newOrgPage(w http.ResponseWriter, r *http.Request, v *viewer) {
+	s.render(w, r, v, http.StatusOK, "org_new", pageData{Title: "New org", NewOrg: &orgForm{Registration: true},
+		HostDomain: s.Service.DefaultHostDomain})
+}
+
+// createOrg creates an org with its default user pool and login host, as
+// litelogin org create does.
+func (s *Server) createOrg(w http.ResponseWriter, r *http.Request, v *viewer) {
+	f := orgForm{
+		Name: strings.TrimSpace(r.PostFormValue("name")), Description: strings.TrimSpace(r.PostFormValue("description")),
+		HostLabel:    strings.TrimSpace(r.PostFormValue("host_label")),
+		Registration: r.PostFormValue("registration") == "on", Passkeys: r.PostFormValue("passkeys") == "on",
+	}
+	in := admin.OrgInput{Name: &f.Name, Description: &f.Description,
+		HostSettings: &admin.HostSettingsInput{RegistrationEnabled: &f.Registration, PasskeysEnabled: &f.Passkeys}}
+	if f.HostLabel != "" {
+		in.HostLabel = &f.HostLabel
+	}
+	org, err := s.Service.CreateOrg(r.Context(), v.principal(), in)
+	if err != nil {
+		ae := admin.AsError(err)
+		if ae.Status >= 500 {
+			s.fail(w, r, v, err)
+			return
+		}
+		s.render(w, r, v, http.StatusUnprocessableEntity, "org_new", pageData{Title: "New org", NewOrg: &f,
+			HostDomain: s.Service.DefaultHostDomain, Error: sentence(ae.Message)})
+		return
+	}
+	seeOther(w, r, "/orgs/"+org.ID+"?done=created")
 }

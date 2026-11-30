@@ -154,8 +154,14 @@ type pageData struct {
 	// User a user's page, NewUser the form to create one.
 	PoolPage *poolView
 	NewPool  *poolForm
-	User     *userView
-	NewUser  *userForm
+
+	// OrgEdit is the org page's settings and Danger zone; NewOrg the form
+	// to create an org, whose host is a label under HostDomain.
+	OrgEdit    *orgEdit
+	NewOrg     *orgForm
+	HostDomain string
+	User       *userView
+	NewUser    *userForm
 
 	// Set by render.
 	Admin      *adminView

@@ -2,6 +2,7 @@
 <p class="crumbs"><a href="/orgs">Orgs</a></p>
 <h1>{{.Org.Name}} <span class="status status-{{.Org.Status}}">{{.Org.Status}}</span></h1>
 {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
 {{if .Org.Description}}<p>{{.Org.Description}}</p>{{end}}
 <dl class="facts">
   <dt>Org ID</dt><dd><code>{{.Org.ID}}</code></dd>
@@ -40,4 +41,55 @@
   {{range .Pools}}<tr><td><a href="/pools/{{.ID}}">{{.Name}}</a></td><td><code>{{.ID}}</code></td><td><span class="status status-{{.Status}}">{{.Status}}</span></td><td>{{if .MFARequired}}Required{{else}}Optional{{end}}</td></tr>{{end}}
   </tbody>
 </table>
+
+{{with .OrgEdit}}
+<h2 id="settings">Settings</h2>
+{{with .Changes}}
+<div class="conflict" role="alert">
+  <p>Another admin saved this org while you were editing it. It now has:</p>
+  <ul>{{range .}}<li>{{.Label}}: <code>{{.Now}}</code></li>{{end}}</ul>
+  <p>Your changes are below, unsaved. Save again to replace theirs.</p>
+</div>
+{{end}}
+<form method="post" action="/orgs/{{$.Org.ID}}/settings" class="stack">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="version" value="{{.Form.Version}}">
+  <label>Name <input name="name" value="{{.Form.Name}}" required maxlength="100"></label>
+  <label>Description <input name="description" value="{{.Form.Description}}" maxlength="500"></label>
+  <p><button type="submit" class="button">Save</button></p>
+</form>
+
+<section class="danger-zone">
+  {{if eq $.Org.Status "active"}}
+  <h2>Suspend</h2>
+  <p>A suspended org's users can't sign in to any of its applications, and its tokens can't be refreshed. Everything is kept, and the org can be reactivated.</p>
+  {{if .System}}
+  <p><button type="button" class="button danger" disabled aria-describedby="system-org">Suspend org</button></p>
+  <p class="hint" id="system-org">This is the console's own org: its users are the console's admins, so suspending it would sign every admin out.</p>
+  {{else}}
+  <p><a class="button danger" href="/orgs/{{$.Org.ID}}?confirm=suspend">Suspend org</a></p>
+  {{end}}
+  {{else}}
+  <h2>Reactivate</h2>
+  <p>The org is suspended: its users can't sign in.</p>
+  <form method="post" action="/orgs/{{$.Org.ID}}/status">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <input type="hidden" name="status" value="active">
+    <button type="submit" class="button">Reactivate org</button>
+  </form>
+  {{end}}
+</section>
+{{if eq .Confirm "suspend"}}
+<dialog open class="confirm" aria-labelledby="suspend-title">
+  <h2 id="suspend-title">Suspend {{$.Org.Name}}?</h2>
+  <p>Its users can't sign in until it's reactivated. Type the org's name, <code>{{$.Org.Name}}</code>, to suspend it.</p>
+  <form method="post" action="/orgs/{{$.Org.ID}}/status" class="stack">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <input type="hidden" name="status" value="suspended">
+    <label>Name <input name="confirm_name" autocomplete="off" required></label>
+    <p><button type="submit" class="button danger">Suspend org</button> <a href="/orgs/{{$.Org.ID}}">Cancel</a></p>
+  </form>
+</dialog>
+{{end}}
+{{end}}
 {{end}}
