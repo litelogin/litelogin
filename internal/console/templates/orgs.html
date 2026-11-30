@@ -1,5 +1,8 @@
 {{define "content"}}
-<h1>Orgs</h1>
+<div class="toolbar">
+  <h1>Orgs</h1>
+  <a class="button" href="/orgs/new">New org</a>
+</div>
 {{if .Orgs}}
 <table>
   <thead><tr><th>Name</th><th>Default login host</th><th>Status</th><th>Created</th></tr></thead>

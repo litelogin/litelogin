@@ -128,7 +128,11 @@ func (s *Server) Handler() http.Handler {
 		http.Redirect(w, r, "/orgs", http.StatusSeeOther)
 	})
 	page("GET /orgs", s.orgs)
+	page("GET /orgs/new", s.newOrgPage)
+	page("POST /orgs", s.createOrg)
 	page("GET /orgs/{org}", s.org)
+	page("POST /orgs/{org}/settings", s.saveOrg)
+	page("POST /orgs/{org}/status", s.setOrgStatus)
 
 	page("GET /orgs/{org}/apps/new", s.newClientPage)
 	page("POST /orgs/{org}/apps", s.createClient)
