@@ -150,9 +150,10 @@ type pageData struct {
 	App    *clientView
 	NewApp *clientForm
 
-	// PoolPage is a user pool's page; User a user's page; NewUser the
-	// form to create one.
+	// PoolPage is a user pool's page, NewPool the form to create one;
+	// User a user's page, NewUser the form to create one.
 	PoolPage *poolView
+	NewPool  *poolForm
 	User     *userView
 	NewUser  *userForm
 

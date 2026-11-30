@@ -16,7 +16,8 @@ import (
 //	/pools/{pool}        Details
 //	/pools/{pool}/users  Users, searched by the start of their email
 //
-// and a form to create a user in it, /pools/{pool}/users/new.
+// and a form to create a user in it, /pools/{pool}/users/new. New pools
+// are made at /orgs/{org}/pools/new.
 
 var poolTabs = []clientTab{{"", "Details"}, {"users", "Users"}}
 
@@ -69,6 +70,9 @@ func (s *Server) poolPage(w http.ResponseWriter, r *http.Request, v *viewer) {
 	}
 	pv := &poolView{Pool: pool, Org: org, Tab: tab, Tabs: poolTabs}
 	d := pageData{Title: pool.Name + " · " + org.Name, Org: org, PoolPage: pv}
+	if tab == "" && r.URL.Query().Get("created") == "1" {
+		d.Notice = "The user pool was created. Its users sign in on the login hosts that serve it."
+	}
 	if tab == "users" {
 		d.Title = "Users · " + d.Title
 		q := r.URL.Query()
@@ -188,4 +192,49 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request, v *viewer) {
 		created = "invite"
 	}
 	seeOther(w, r, "/users/"+u.ID+"?created="+created)
+}
+
+// poolForm is the form to create a user pool, as sent.
+type poolForm struct {
+	Name, Description                 string
+	RequireEmailVerified, MFARequired bool
+}
+
+// newPoolPage is the form to create a user pool in an org.
+func (s *Server) newPoolPage(w http.ResponseWriter, r *http.Request, v *viewer) {
+	org, err := s.Service.GetOrg(r.Context(), v.principal(), r.PathValue("org"))
+	if err != nil {
+		s.fail(w, r, v, err)
+		return
+	}
+	s.render(w, r, v, http.StatusOK, "pool_new", pageData{Title: "New user pool · " + org.Name, Org: org, NewPool: &poolForm{}})
+}
+
+// createPool creates a user pool, and shows it.
+func (s *Server) createPool(w http.ResponseWriter, r *http.Request, v *viewer) {
+	ctx, p, orgID := r.Context(), v.principal(), r.PathValue("org")
+	f := poolForm{
+		Name: strings.TrimSpace(r.PostFormValue("name")), Description: strings.TrimSpace(r.PostFormValue("description")),
+		RequireEmailVerified: r.PostFormValue("require_email_verified") == "on",
+		MFARequired:          r.PostFormValue("mfa_required") == "on",
+	}
+	pool, err := s.Service.CreatePool(ctx, p, orgID, admin.PoolInput{
+		Name: &f.Name, Description: &f.Description, RequireEmailVerified: &f.RequireEmailVerified, MFARequired: &f.MFARequired,
+	})
+	if err != nil {
+		ae := admin.AsError(err)
+		if ae.Status >= 500 || ae.Status == http.StatusNotFound {
+			s.fail(w, r, v, err)
+			return
+		}
+		org, oerr := s.Service.GetOrg(ctx, p, orgID)
+		if oerr != nil {
+			s.fail(w, r, v, oerr)
+			return
+		}
+		s.render(w, r, v, http.StatusUnprocessableEntity, "pool_new",
+			pageData{Title: "New user pool · " + org.Name, Org: org, NewPool: &f, Error: sentence(ae.Message)})
+		return
+	}
+	seeOther(w, r, "/pools/"+pool.ID+"?created=1")
 }

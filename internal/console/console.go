@@ -142,6 +142,8 @@ func (s *Server) Handler() http.Handler {
 	page("POST /apps/{client}/hosts/add", s.addClientHost)
 	page("POST /apps/{client}/hosts/remove", s.removeClientHost)
 
+	page("GET /orgs/{org}/pools/new", s.newPoolPage)
+	page("POST /orgs/{org}/pools", s.createPool)
 	page("GET /pools/{pool}", s.poolPage)
 	page("GET /pools/{pool}/{tab}", s.poolPage)
 	page("GET /pools/{pool}/users/new", s.newUserPage)
