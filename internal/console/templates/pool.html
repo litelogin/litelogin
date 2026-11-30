@@ -1,0 +1,56 @@
+{{define "content"}}
+{{with .PoolPage}}
+<p class="crumbs"><a href="/orgs">Orgs</a> / <a href="/orgs/{{.Org.ID}}">{{.Org.Name}}</a> / User pools</p>
+<h1>{{.Name}} <span class="status status-{{.Status}}">{{.Status}}</span></h1>
+<nav class="tabs" aria-label="User pool">
+  {{$id := .ID}}{{$tab := .Tab}}
+  {{range .Tabs}}<a href="/pools/{{$id}}{{if .Slug}}/{{.Slug}}{{end}}"{{if eq .Slug $tab}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}
+</nav>
+{{end}}
+{{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+{{with .PoolPage}}
+
+{{if eq .Tab ""}}
+<dl class="facts">
+  <dt>Pool ID</dt><dd><code>{{.ID}}</code> <button type="button" class="copy link" data-copy="{{.ID}}">Copy</button></dd>
+  {{if .Description}}<dt>Description</dt><dd>{{.Description}}</dd>{{end}}
+  <dt>Email verification</dt><dd>{{if .RequireEmailVerified}}Required before signing in to an application{{else}}Not required{{end}}</dd>
+  <dt>Two-factor sign-in</dt><dd>{{if .MFARequired}}Required{{else}}Optional{{end}}</dd>
+  <dt>Created</dt><dd>{{.CreatedAt}}</dd>
+  {{if .UpdatedAt}}<dt>Updated</dt><dd>{{.UpdatedAt}}</dd>{{end}}
+</dl>
+{{end}}
+
+{{if eq .Tab "users"}}
+{{$pool := .}}
+{{with .Users}}
+<div class="toolbar">
+  <form method="get" action="/pools/{{$pool.ID}}/users" class="inline" role="search">
+    <input type="search" name="q" value="{{.Query}}" placeholder="Email starts with…" aria-label="Email starts with">
+    <button type="submit" class="button">Search</button>
+  </form>
+  <a class="button" href="/pools/{{$pool.ID}}/users/new">New user</a>
+</div>
+{{if .Users}}
+<table>
+  <thead><tr><th>Email</th><th>Email verified</th><th>Status</th><th>Created</th></tr></thead>
+  <tbody>
+  {{range .Users}}<tr>
+    <td><a href="/users/{{.ID}}">{{.Email}}</a></td>
+    <td>{{if .EmailVerified}}Yes{{else}}No{{end}}</td>
+    <td><span class="status status-{{.Status}}">{{.Status}}</span></td>
+    <td>{{.CreatedAt}}</td>
+  </tr>{{end}}
+  </tbody>
+</table>
+{{if .NextPage}}<p><a href="{{.NextPage}}">Next page</a></p>{{end}}
+{{else if .Query}}
+<p class="empty">No user's email starts with <code>{{.Query}}</code>.</p>
+{{else}}
+<p class="empty">The pool has no users yet.</p>
+{{end}}
+{{end}}
+{{end}}
+
+{{end}}
+{{end}}

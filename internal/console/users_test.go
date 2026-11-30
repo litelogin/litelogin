@@ -9,8 +9,8 @@ import (
 	"github.com/litelogin/litelogin/internal/admin"
 )
 
-// TestUserPagesRender renders every user tab, with each dialog, and the
-// users list and new-user form, so a template mistake fails here and not
+// TestUserPagesRender renders every user tab, with each dialog, both of a
+// pool's tabs, and the new-user form, so a template mistake fails here and not
 // in a browser.
 func TestUserPagesRender(t *testing.T) {
 	tmpls, err := loadPages()
@@ -57,35 +57,52 @@ func TestUserPagesRender(t *testing.T) {
 		}
 	}
 
-	var buf bytes.Buffer
-	list := &usersList{Pool: pool, Query: "gr", Users: []admin.User{*user}, NextPage: "/orgs/org-1/users?cursor=x"}
-	if err := tmpls["users"].ExecuteTemplate(&buf, "layout", pageData{Title: "Users", Org: org, Pools: []admin.Pool{*pool}, UserList: list}); err != nil {
-		t.Fatal(err)
+	render := func(name string, d pageData) string {
+		t.Helper()
+		var buf bytes.Buffer
+		if err := tmpls[name].ExecuteTemplate(&buf, "layout", d); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return buf.String()
 	}
-	for _, w := range []string{`href="/users/user-9"`, `value="pool-1" selected`, `name="q" value="gr"`, "Next page"} {
-		if !strings.Contains(buf.String(), w) {
-			t.Errorf("users page lacks %q", w)
+	pool.Description, pool.CreatedAt = "Acme's customers", "2026-11-30T10:00:00Z"
+	details := render("pool", pageData{Title: "x", Org: org, PoolPage: &poolView{Pool: pool, Org: org, Tabs: poolTabs}})
+	for _, w := range []string{`data-copy="pool-1"`, "Acme&#39;s customers", `href="/pools/pool-1" aria-current="page"`, `href="/pools/pool-1/users"`} {
+		if !strings.Contains(details, w) {
+			t.Errorf("pool details lack %q", w)
 		}
 	}
-
-	buf.Reset()
-	d := pageData{Title: "New user", Org: org, Pools: []admin.Pool{*pool}, CSRF: "tok",
-		Hosts:   []admin.Host{{Host: "acme.login.test"}},
-		NewUser: &userForm{Pool: "pool-1", Email: "a@acme.test", Mode: "password", Host: "acme.login.test"}}
-	if err := tmpls["user_new"].ExecuteTemplate(&buf, "layout", d); err != nil {
-		t.Fatal(err)
+	list := &usersList{Query: "gr", Users: []admin.User{*user}, NextPage: "/pools/pool-1/users?cursor=x"}
+	users := render("pool", pageData{Title: "x", Org: org, PoolPage: &poolView{Pool: pool, Org: org, Tab: "users", Tabs: poolTabs, Users: list}})
+	for _, w := range []string{`href="/users/user-9"`, `action="/pools/pool-1/users"`, `name="q" value="gr"`, "Next page",
+		`href="/pools/pool-1/users/new"`, `href="/pools/pool-1/users" aria-current="page"`} {
+		if !strings.Contains(users, w) {
+			t.Errorf("pool users tab lacks %q", w)
+		}
 	}
-	for _, w := range []string{`value="password" checked`, `value="acme.login.test" selected`, `value="a@acme.test"`} {
-		if !strings.Contains(buf.String(), w) {
+	if strings.Contains(details, "/users/user-9") || strings.Contains(users, "data-copy") {
+		t.Error("a pool tab shows the other tab's content")
+	}
+
+	form := render("user_new", pageData{Title: "New user", Org: org, PoolPage: &poolView{Pool: pool, Org: org}, CSRF: "tok",
+		Hosts:   []admin.Host{{Host: "acme.login.test"}},
+		NewUser: &userForm{Email: "a@acme.test", Mode: "password", Host: "acme.login.test"}})
+	for _, w := range []string{`action="/pools/pool-1/users"`, `value="password" checked`, `value="acme.login.test" selected`, `value="a@acme.test"`} {
+		if !strings.Contains(form, w) {
 			t.Errorf("new user form lacks %q", w)
 		}
 	}
+	if strings.Contains(form, `name="pool"`) {
+		t.Error("the new user form still picks a pool")
+	}
 }
 
-func TestUserTabs(t *testing.T) {
+func TestUserAndPoolTabs(t *testing.T) {
 	srv := newTestServer(t)
 	cookie := srv.signIn(t)
-	if res := srv.get(t, "/users/user-1/nope", http.Header{"Cookie": {cookie}}); res.Code != http.StatusNotFound {
-		t.Errorf("unknown tab: %d", res.Code)
+	for _, path := range []string{"/users/user-1/nope", "/pools/pool-1/nope"} {
+		if res := srv.get(t, path, http.Header{"Cookie": {cookie}}); res.Code != http.StatusNotFound {
+			t.Errorf("%s: %d", path, res.Code)
+		}
 	}
 }

@@ -216,8 +216,6 @@ button:disabled { opacity: .5; cursor: not-allowed; filter: none; transform: non
 
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 32px 0 10px; }
 .section-head h2 { margin: 0; }
-.section-head:has(> h1) { margin: 0 0 20px; }
-.section-head h1 { margin: 0; }
 
 /* ---- Tabs ---- */
 .tabs { display: flex; flex-wrap: wrap; gap: 4px 22px; border-bottom: 1px solid var(--line); margin: 0 0 24px; }
@@ -257,7 +255,8 @@ fieldset { border: 1px solid var(--line); border-radius: var(--radius); backgrou
 legend { font-size: .85rem; font-weight: 500; color: var(--muted); padding: 0 4px; }
 form.inline { display: flex; gap: 8px; max-width: 640px; }
 form.inline .button { box-shadow: none; }
-form.search { margin: 0 0 16px; }
+.toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 16px; }
+.toolbar form.inline { flex: 1; }
 
 /* ---- Confirmation dialogs and the danger zone ---- */
 dialog.confirm {

@@ -3,7 +3,6 @@ package console
 import (
 	"context"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,8 +11,8 @@ import (
 	"github.com/litelogin/litelogin/internal/store"
 )
 
-// User pages: an org's users, a pool at a time. Each user has tabs, every
-// one a page of its own:
+// User pages. A pool's users are listed on its Users tab (pools.go). Each
+// user has tabs, every one a page of its own:
 //
 //	/users/{user}             Profile
 //	/users/{user}/security    Security: password, two-factor, passkeys
@@ -29,172 +28,6 @@ var userTabs = []clientTab{
 
 func validUserTab(slug string) bool {
 	return slices.ContainsFunc(userTabs, func(t clientTab) bool { return t.Slug == slug })
-}
-
-// usersList is the users page: one pool's users, optionally only those
-// whose email starts with Query.
-type usersList struct {
-	Pool     *admin.Pool
-	Query    string
-	Users    []admin.User
-	NextPage string
-}
-
-// users lists a pool's users. The pool is the query's, or the org's
-// first.
-func (s *Server) users(w http.ResponseWriter, r *http.Request, v *viewer) {
-	ctx, p, orgID := r.Context(), v.principal(), r.PathValue("org")
-	org, err := s.Service.GetOrg(ctx, p, orgID)
-	if err != nil {
-		s.fail(w, r, v, err)
-		return
-	}
-	pools, err := s.Service.ListPools(ctx, p, orgID)
-	if err != nil {
-		s.fail(w, r, v, err)
-		return
-	}
-	q := r.URL.Query()
-	d := pageData{Title: "Users · " + org.Name, Org: org, Pools: pools, UserList: &usersList{Query: strings.TrimSpace(q.Get("q"))}}
-	if q.Get("deleted") == "user" {
-		d.Notice = "The user was deleted."
-	}
-	poolID := q.Get("pool")
-	for i := range pools {
-		if pools[i].ID == poolID || (poolID == "" && i == 0) {
-			d.UserList.Pool = &pools[i]
-			break
-		}
-	}
-	if d.UserList.Pool == nil {
-		if poolID != "" {
-			s.render(w, r, v, http.StatusNotFound, "error", pageData{Title: "Not found", Error: "The org has no such user pool."})
-			return
-		}
-		s.render(w, r, v, http.StatusOK, "users", d)
-		return
-	}
-	page, err := s.Service.ListUsers(ctx, p, d.UserList.Pool.ID, admin.ListUsersOptions{
-		ListOptions: admin.ListOptions{Cursor: q.Get("cursor")}, EmailPrefix: d.UserList.Query,
-	})
-	if err != nil {
-		s.fail(w, r, v, err)
-		return
-	}
-	d.UserList.Users = page.Items
-	if page.NextCursor != "" {
-		next := url.Values{"pool": {d.UserList.Pool.ID}, "cursor": {page.NextCursor}}
-		if d.UserList.Query != "" {
-			next.Set("q", d.UserList.Query)
-		}
-		d.UserList.NextPage = "/orgs/" + org.ID + "/users?" + next.Encode()
-	}
-	s.render(w, r, v, http.StatusOK, "users", d)
-}
-
-// userForm is the form to create a user, as sent. The password is never
-// sent back.
-type userForm struct {
-	Pool, Email, Mode, Host string
-	EmailVerified           bool
-}
-
-// newUserPage is the form to create a user in an org.
-func (s *Server) newUserPage(w http.ResponseWriter, r *http.Request, v *viewer) {
-	d, err := s.newUserData(r.Context(), v.principal(), r.PathValue("org"))
-	if err != nil {
-		s.fail(w, r, v, err)
-		return
-	}
-	d.NewUser.Mode = "invite"
-	d.NewUser.Pool = r.URL.Query().Get("pool")
-	s.render(w, r, v, http.StatusOK, "user_new", d)
-}
-
-func (s *Server) newUserData(ctx context.Context, p admin.Principal, orgID string) (pageData, error) {
-	org, err := s.Service.GetOrg(ctx, p, orgID)
-	if err != nil {
-		return pageData{}, err
-	}
-	pools, err := s.Service.ListPools(ctx, p, orgID)
-	if err != nil {
-		return pageData{}, err
-	}
-	active := pools[:0]
-	for _, pl := range pools {
-		if pl.Status == store.PoolActive {
-			active = append(active, pl)
-		}
-	}
-	hosts, err := s.Service.ListOrgHosts(ctx, p, orgID)
-	if err != nil {
-		return pageData{}, err
-	}
-	verified := hosts[:0]
-	for _, h := range hosts {
-		if h.Status == store.HostVerified {
-			verified = append(verified, h)
-		}
-	}
-	return pageData{Title: "New user", Org: org, Pools: active, Hosts: verified, NewUser: &userForm{}}, nil
-}
-
-// createUser creates a user with a password, or invites them by email to
-// choose one.
-func (s *Server) createUser(w http.ResponseWriter, r *http.Request, v *viewer) {
-	ctx, p, orgID := r.Context(), v.principal(), r.PathValue("org")
-	f := userForm{
-		Pool: r.PostFormValue("pool"), Email: strings.TrimSpace(r.PostFormValue("email")),
-		Mode: r.PostFormValue("mode"), Host: r.PostFormValue("host"),
-		EmailVerified: r.PostFormValue("email_verified") == "on",
-	}
-	in := admin.UserInput{Email: &f.Email}
-	msg := ""
-	switch f.Mode {
-	case "invite":
-		invite := true
-		in.Invite = &invite
-		if f.Host != "" {
-			in.Host = &f.Host
-		}
-	case "password":
-		pw := r.PostFormValue("password")
-		in.Password, in.EmailVerified = &pw, &f.EmailVerified
-	default:
-		msg = "Choose whether to invite the user or set their password."
-	}
-	// The pool must be one of this org's: the service checks the pool
-	// against the principal, not against the org in the URL.
-	d, err := s.newUserData(ctx, p, orgID)
-	if err != nil {
-		s.fail(w, r, v, err)
-		return
-	}
-	if msg == "" && !slices.ContainsFunc(d.Pools, func(pl admin.Pool) bool { return pl.ID == f.Pool }) {
-		msg = "Choose one of the org's user pools."
-	}
-	var u *admin.User
-	if msg == "" {
-		u, err = s.Service.CreateUser(ctx, p, f.Pool, in)
-		if err != nil {
-			ae := admin.AsError(err)
-			if ae.Status >= 500 && ae.Status != http.StatusNotImplemented {
-				s.fail(w, r, v, err)
-				return
-			}
-			msg = sentence(ae.Message)
-		}
-	}
-	if msg != "" {
-		d.NewUser, d.Error = &f, msg
-		s.render(w, r, v, http.StatusUnprocessableEntity, "user_new", d)
-		return
-	}
-	created := "1"
-	if f.Mode == "invite" {
-		created = "invite"
-	}
-	seeOther(w, r, "/users/"+u.ID+"?created="+created)
 }
 
 // userView is what the user pages show.
@@ -475,14 +308,9 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request, v *viewer) {
 			func(uv *userView) { uv.Confirm = "delete" })
 		return
 	}
-	pool, err := s.Service.GetPool(ctx, p, u.PoolID)
-	if err != nil {
-		s.fail(w, r, v, err)
-		return
-	}
 	if err := s.Service.DeleteUser(ctx, p, id); err != nil {
 		s.failUser(w, r, v, "danger", err)
 		return
 	}
-	seeOther(w, r, "/orgs/"+pool.OrgID+"/users?"+url.Values{"pool": {pool.ID}, "deleted": {"user"}}.Encode())
+	seeOther(w, r, "/pools/"+u.PoolID+"/users?deleted=user")
 }
