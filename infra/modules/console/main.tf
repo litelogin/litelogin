@@ -136,6 +136,12 @@ variable "ses_configuration_set_arn" {
   type = string
 }
 
+variable "custom_host_target" {
+  description = "Where custom hosts' CNAME records point (the connection group's routing endpoint). Empty: custom hosts aren't supported."
+  type        = string
+  default     = ""
+}
+
 variable "system_log_level" {
   type    = string
   default = "INFO"
@@ -278,6 +284,7 @@ module "console" {
     LITELOGIN_CURSOR_KMS_KEY           = var.cursor_key_arn
     LITELOGIN_DEFAULT_HOST_DOMAIN      = var.domain
     LITELOGIN_ORIGIN_SECRET_HASHES     = join(",", var.origin_secret_hashes)
+    LITELOGIN_ROUTING_ENDPOINT         = var.custom_host_target
     LITELOGIN_EMAIL_FROM               = var.email_from
     LITELOGIN_SES_CONFIGURATION        = var.ses_configuration_set_name
   }, var.reduced_metrics ? { LITELOGIN_METRICS = "reduced" } : {})

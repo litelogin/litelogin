@@ -1,0 +1,177 @@
+{{define "content"}}
+{{with .HostPage}}
+<p class="crumbs"><a href="/orgs">Orgs</a> / <a href="/orgs/{{.Org.ID}}">{{.Org.Name}}</a> / Login hosts</p>
+<h1>{{.Host.Host}} <span class="status status-{{.Status}}">{{.Status}}</span></h1>
+<nav class="tabs" aria-label="Login host">
+  {{$host := .Host.Host}}{{$tab := .Tab}}
+  {{range .Tabs}}<a href="/hosts/{{$host}}{{if .Slug}}/{{.Slug}}{{end}}"{{if eq .Slug $tab}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}
+</nav>
+{{end}}
+{{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+{{$csrf := .CSRF}}
+{{with .HostPage}}
+{{template "host-status" $}}
+{{$name := .Host.Host}}
+
+{{with .Changes}}
+<div class="conflict" role="alert">
+  <p>Another admin saved this login host while you were editing it. It now has:</p>
+  <ul>{{range .}}<li>{{.Label}}: <code>{{.Now}}</code></li>{{end}}</ul>
+  <p>Your changes are below, unsaved. Save again to replace theirs.</p>
+</div>
+{{end}}
+
+{{if eq .Tab ""}}
+<p>These apply to every application on the host. Its users are the <a href="/pools/{{.Pool.ID}}">{{.Pool.Name}}</a> pool's.</p>
+<form method="post" action="/hosts/{{$name}}/signin" class="stack">
+  <input type="hidden" name="csrf" value="{{$csrf}}">
+  <input type="hidden" name="version" value="{{.Form.Version}}">
+  <fieldset>
+    <legend>Accounts</legend>
+    <label class="check"><input type="checkbox" name="registration"{{if .Form.Registration}} checked{{end}}>
+      Anyone can register <span class="hint">Off: users are created by admins or invited.</span></label>
+    <label class="check"><input type="checkbox" name="passkeys"{{if .Form.Passkeys}} checked{{end}}>
+      Passkeys <span class="hint">Users can add passkeys and sign in with them.</span></label>
+  </fieldset>
+  <fieldset>
+    <legend>Identity providers</legend>
+    {{range .IDPs}}
+    <label class="check"><input type="checkbox" name="idp" value="{{.ID}}"{{if .On}} checked{{end}}> {{.Name}} <span class="hint">{{.Type}}</span></label>
+    {{else}}
+    <p class="hint">The pool has no identity providers.</p>
+    {{end}}
+  </fieldset>
+  <p><button type="submit" class="button">Save</button></p>
+</form>
+{{end}}
+
+{{if eq .Tab "sessions"}}
+<p>A sign-in on the host lasts this long, across every application on it. Lifetimes are in seconds.</p>
+<form method="post" action="/hosts/{{$name}}/sessions" class="stack">
+  <input type="hidden" name="csrf" value="{{$csrf}}">
+  <input type="hidden" name="version" value="{{.Form.Version}}">
+  <label>Session lifetime <span class="hint">300 to 31536000. Default 604800 (7 days).</span>
+    <input name="session_ttl" value="{{.Form.SessionTTL}}" inputmode="numeric" required></label>
+  <label>Idle timeout <span class="hint">60 up to the session lifetime. Default 86400 (1 day).</span>
+    <input name="session_idle_ttl" value="{{.Form.SessionIdleTTL}}" inputmode="numeric" required></label>
+  <p><button type="submit" class="button">Save</button></p>
+</form>
+{{end}}
+
+{{if eq .Tab "apps"}}
+<p>These applications sign users in on the host.</p>
+{{if .Clients}}
+<table>
+  <thead><tr><th>Name</th><th>Client ID</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {{range .Clients}}<tr>
+    <td><a href="/apps/{{.ID}}">{{.Name}}</a></td><td><code>{{.ID}}</code></td><td><span class="status status-{{.Status}}">{{.Status}}</span></td>
+    <td>
+      <form method="post" action="/hosts/{{$name}}/apps/remove">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <input type="hidden" name="client" value="{{.ID}}">
+        <button type="submit" class="link">Remove</button>
+      </form>
+    </td>
+  </tr>{{end}}
+  </tbody>
+</table>
+{{else}}<p class="empty">No applications are on this host.</p>{{end}}
+<h2>Add an application</h2>
+{{if .AddableClients}}
+<form method="post" action="/hosts/{{$name}}/apps/add" class="inline">
+  <input type="hidden" name="csrf" value="{{$csrf}}">
+  <select name="client" aria-label="Application">
+    {{range .AddableClients}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+  </select>
+  <button type="submit" class="button">Add</button>
+</form>
+{{else}}
+<p class="empty">The org has no other applications in this host's user pool.</p>
+{{end}}
+{{end}}
+
+{{if eq .Tab "endpoints"}}
+{{if eq .Type "custom"}}
+<h2>DNS</h2>
+{{if .CNAMETarget}}
+<p>Create this record at your DNS provider. Once it resolves, LiteLogin issues the host's certificate, and the host is verified.</p>
+<table>
+  <thead><tr><th>Type</th><th>Name</th><th>Value</th></tr></thead>
+  <tbody><tr>
+    <td>CNAME</td>
+    <td><code>{{.Host.Host}}</code> <button type="button" class="copy link" data-copy="{{.Host.Host}}">Copy</button></td>
+    <td><code>{{.CNAMETarget}}</code> <button type="button" class="copy link" data-copy="{{.CNAMETarget}}">Copy</button></td>
+  </tr></tbody>
+</table>
+{{end}}
+<h2>OpenID Connect</h2>
+{{end}}
+<p>The host is an issuer of its own. Most libraries need only the issuer: they read the rest from the discovery document.</p>
+<dl class="facts">
+  <dt>Issuer</dt><dd><code>{{.Issuer}}</code> <button type="button" class="copy link" data-copy="{{.Issuer}}">Copy</button></dd>
+  <dt>Discovery</dt><dd><code>{{.Issuer}}/.well-known/openid-configuration</code> <button type="button" class="copy link" data-copy="{{.Issuer}}/.well-known/openid-configuration">Copy</button></dd>
+  <dt>Signing keys (JWKS)</dt><dd><code>{{.Issuer}}/.well-known/jwks.json</code></dd>
+  <dt>Authorization</dt><dd><code>{{.Issuer}}/authorize</code></dd>
+  <dt>Token</dt><dd><code>{{.Issuer}}/token</code></dd>
+  <dt>UserInfo</dt><dd><code>{{.Issuer}}/userinfo</code></dd>
+  <dt>Sign-out</dt><dd><code>{{.Issuer}}/logout</code></dd>
+  <dt>Account page</dt><dd><code>{{.Issuer}}/account</code> <span class="hint">where users manage their password, passkeys and two-factor sign-in</span></dd>
+</dl>
+{{end}}
+
+{{if eq .Tab "danger"}}
+<section class="danger-zone">
+  <h2>Remove</h2>
+  {{if eq .Status "removing"}}
+  <p>The host is being removed.</p>
+  {{else}}
+  <p>The host stops serving sign-ins at once, and is then removed in the background. Users' sessions on it end, and its issuer stops working.</p>
+  {{if .Blocked}}
+  <p><button type="button" class="button danger" disabled aria-describedby="host-blocked">Remove login host</button></p>
+  <p class="hint" id="host-blocked">{{.Blocked}}</p>
+  {{else}}
+  <p><a class="button danger" href="/hosts/{{$name}}/danger?confirm=remove">Remove login host</a></p>
+  {{end}}
+  {{end}}
+</section>
+{{if eq .Confirm "remove"}}
+<dialog open class="confirm" aria-labelledby="remove-title">
+  <h2 id="remove-title">Remove {{$name}}?</h2>
+  <p>This can't be undone. Type the host, <code>{{$name}}</code>, to remove it.</p>
+  <form method="post" action="/hosts/{{$name}}/remove" class="stack">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <label>Host <input name="confirm_host" autocomplete="off" required></label>
+    <p><button type="submit" class="button danger">Remove login host</button> <a href="/hosts/{{$name}}/danger">Cancel</a></p>
+  </form>
+</dialog>
+{{end}}
+{{end}}
+
+{{end}}
+{{end}}
+
+{{/* The status of a host that's pending or being removed. htmx polls it
+     every 5 seconds, replacing the box with the answer; once the work is
+     done, the answer says how it ended and stops polling. */}}
+{{define "host-status"}}
+{{with .HostPage}}
+{{if eq .Status "pending"}}
+<div id="host-status" class="secret" role="status" hx-get="/hosts/{{.Host.Host}}/status?org={{.OrgID}}" hx-trigger="every 5s" hx-swap="outerHTML">
+  <p><strong>Pending.</strong> Waiting for the host's DNS record, then its certificate{{if .CNAMETarget}}: a CNAME from <code>{{.Host.Host}}</code> to <code>{{.CNAMETarget}}</code>{{end}}. This page updates when it's verified.</p>
+  {{with .WorkLastError}}<p class="hint">Last check: {{.}}</p>{{end}}
+</div>
+{{else if eq .Status "removing"}}
+<div id="host-status" class="secret" role="status" hx-get="/hosts/{{.Host.Host}}/status?org={{.OrgID}}" hx-trigger="every 5s" hx-swap="outerHTML">
+  <p><strong>Removing.</strong> The host no longer serves sign-ins, and is being removed in the background. This page updates when it's gone.</p>
+</div>
+{{else if .Polled}}
+<div id="host-status" class="notice" role="status"><p>The host is verified, and serves sign-ins.</p></div>
+{{else}}<div id="host-status"></div>{{end}}
+{{else}}
+<div id="host-status" class="notice" role="status">
+  <p>The login host was removed.{{with $.Org}} <a href="/orgs/{{.ID}}">Back to {{.Name}}</a>{{end}}</p>
+</div>
+{{end}}
+{{end}}

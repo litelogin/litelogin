@@ -146,6 +146,17 @@ func (s *Server) Handler() http.Handler {
 	page("POST /apps/{client}/hosts/add", s.addClientHost)
 	page("POST /apps/{client}/hosts/remove", s.removeClientHost)
 
+	page("GET /orgs/{org}/hosts/new", s.newHostPage)
+	page("POST /orgs/{org}/hosts", s.createHost)
+	page("GET /hosts/{host}", s.hostPage)
+	page("GET /hosts/{host}/{tab}", s.hostPage)
+	page("GET /hosts/{host}/status", s.hostStatus)
+	page("POST /hosts/{host}/signin", s.saveHost(""))
+	page("POST /hosts/{host}/sessions", s.saveHost("sessions"))
+	page("POST /hosts/{host}/apps/add", s.addHostClient)
+	page("POST /hosts/{host}/apps/remove", s.removeHostClient)
+	page("POST /hosts/{host}/remove", s.removeHost)
+
 	page("GET /orgs/{org}/pools/new", s.newPoolPage)
 	page("POST /orgs/{org}/pools", s.createPool)
 	page("GET /pools/{pool}", s.poolPage)

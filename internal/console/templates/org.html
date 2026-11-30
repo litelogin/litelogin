@@ -23,11 +23,14 @@
 </table>
 {{else}}<p class="empty">No applications yet.</p>{{end}}
 
-<h2 id="hosts">Login hosts</h2>
+<div class="section-head">
+  <h2 id="hosts">Login hosts</h2>
+  <a class="button" href="/orgs/{{.Org.ID}}/hosts/new">Add custom domain</a>
+</div>
 <table>
   <thead><tr><th>Host</th><th>Type</th><th>Status</th><th>Issuer</th></tr></thead>
   <tbody>
-  {{range .Hosts}}<tr><td><code>{{.Host}}</code></td><td>{{.Type}}</td><td><span class="status status-{{.Status}}">{{.Status}}</span></td><td><code>{{.Issuer}}</code></td></tr>{{end}}
+  {{range .Hosts}}<tr><td><a href="/hosts/{{.Host}}">{{.Host}}</a></td><td>{{.Type}}</td><td><span class="status status-{{.Status}}">{{.Status}}</span></td><td><code>{{.Issuer}}</code></td></tr>{{end}}
   </tbody>
 </table>
 
