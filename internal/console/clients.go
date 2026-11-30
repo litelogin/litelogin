@@ -533,5 +533,5 @@ func (s *Server) removeClientHost(w http.ResponseWriter, r *http.Request, v *vie
 
 // seeOther redirects to a page on the console after a change.
 func seeOther(w http.ResponseWriter, r *http.Request, path string) {
-	http.Redirect(w, r, path, http.StatusSeeOther) //nolint:gosec // always a path on the console: callers build it from "/apps/", "/orgs/" or "/users/"
+	http.Redirect(w, r, path, http.StatusSeeOther) //nolint:gosec // always a path on the console: callers build it from "/apps/", "/orgs/", "/pools/" or "/users/"
 }

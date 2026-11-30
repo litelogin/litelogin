@@ -1,6 +1,6 @@
 {{define "content"}}
 {{with .User}}
-<p class="crumbs"><a href="/orgs">Orgs</a> / <a href="/orgs/{{.Org.ID}}">{{.Org.Name}}</a> / <a href="/orgs/{{.Org.ID}}/users?pool={{.Pool.ID}}">Users</a></p>
+<p class="crumbs"><a href="/orgs">Orgs</a> / <a href="/orgs/{{.Org.ID}}">{{.Org.Name}}</a> / <a href="/pools/{{.Pool.ID}}/users">{{.Pool.Name}}</a></p>
 <h1>{{.Email}} <span class="status status-{{.Status}}">{{.Status}}</span></h1>
 <nav class="tabs" aria-label="User">
   {{$id := .ID}}{{$tab := .Tab}}
@@ -17,7 +17,7 @@
 <dl class="facts">
   <dt>User ID</dt><dd><code>{{.ID}}</code> <button type="button" class="copy link" data-copy="{{.ID}}">Copy</button></dd>
   <dt>Email</dt><dd>{{.Email}} {{if .EmailVerified}}(verified){{else}}(not verified){{end}}</dd>
-  <dt>User pool</dt><dd>{{.Pool.Name}} <code>{{.Pool.ID}}</code></dd>
+  <dt>User pool</dt><dd><a href="/pools/{{.Pool.ID}}">{{.Pool.Name}}</a></dd>
   <dt>Password</dt><dd>{{if .HasPassword}}Set{{if .PasswordUpdatedAt}} {{.PasswordUpdatedAt}}{{end}}{{else}}Not set{{end}}</dd>
   <dt>Two-factor sign-in</dt><dd>{{if .MFAEnabled}}On{{else}}Off{{end}}</dd>
   <dt>Linked accounts</dt><dd>{{.Identities}}</dd>

@@ -30,15 +30,11 @@
   </tbody>
 </table>
 
-<div class="section-head">
-  <h2 id="pools">User pools</h2>
-  <a class="button" href="/orgs/{{.Org.ID}}/users">Users</a>
-</div>
+<h2 id="pools">User pools</h2>
 <table>
-  <thead><tr><th>Name</th><th>Pool ID</th><th>Status</th><th>Two-factor sign-in</th><th></th></tr></thead>
+  <thead><tr><th>Name</th><th>Pool ID</th><th>Status</th><th>Two-factor sign-in</th></tr></thead>
   <tbody>
-  {{$org := .Org.ID}}
-  {{range .Pools}}<tr><td>{{.Name}}</td><td><code>{{.ID}}</code></td><td><span class="status status-{{.Status}}">{{.Status}}</span></td><td>{{if .MFARequired}}Required{{else}}Optional{{end}}</td><td><a href="/orgs/{{$org}}/users?pool={{.ID}}">Users</a></td></tr>{{end}}
+  {{range .Pools}}<tr><td><a href="/pools/{{.ID}}">{{.Name}}</a></td><td><code>{{.ID}}</code></td><td><span class="status status-{{.Status}}">{{.Status}}</span></td><td>{{if .MFARequired}}Required{{else}}Optional{{end}}</td></tr>{{end}}
   </tbody>
 </table>
 {{end}}

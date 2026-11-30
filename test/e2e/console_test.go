@@ -318,7 +318,7 @@ func TestConsoleUsers(t *testing.T) {
 	}
 	c := startConsole(t, h)
 	base := c.srv.URL
-	page := c.signIn(t, "/orgs/"+acme.ID+"/users/new")
+	page := c.signIn(t, "/pools/"+pool.ID+"/users/new")
 	if page.status != http.StatusOK || !strings.Contains(page.body, "<h1>New user") {
 		t.Fatalf("new user page: %d\n%s", page.status, page.body)
 	}
@@ -335,25 +335,25 @@ func TestConsoleUsers(t *testing.T) {
 
 	// A form that isn't valid comes back with what's wrong, as typed, but
 	// never with the password.
-	res := post(t, "/orgs/"+acme.ID+"/users", url.Values{"pool": {pool.ID}, "email": {"grace@acme.test"},
+	res := post(t, "/pools/"+pool.ID+"/users", url.Values{"email": {"grace@acme.test"},
 		"mode": {"password"}, "password": {"short"}})
 	if res.status != http.StatusUnprocessableEntity || !strings.Contains(res.body, "at least 8 characters") ||
 		!strings.Contains(res.body, `value="grace@acme.test"`) || strings.Contains(res.body, `value="short"`) {
 		t.Fatalf("invalid user: %d\n%s", res.status, res.body)
 	}
-	// A pool of another org isn't offered, and isn't accepted.
-	if res := post(t, "/orgs/"+acme.ID+"/users", url.Values{"pool": {h.pool.ID}, "email": {"x@acme.test"},
-		"mode": {"password"}, "password": {"long enough"}}); res.status != http.StatusUnprocessableEntity {
-		t.Fatalf("another org's pool: %d\n%s", res.status, res.body)
+	// A pool that doesn't exist is a page that doesn't.
+	if res := post(t, "/pools/"+crypto.NewID()+"/users", url.Values{"email": {"x@acme.test"},
+		"mode": {"password"}, "password": {"long enough"}}); res.status != http.StatusNotFound {
+		t.Fatalf("no such pool: %d\n%s", res.status, res.body)
 	}
 
 	// With a password, and by invitation.
-	res = post(t, "/orgs/"+acme.ID+"/users", url.Values{"pool": {pool.ID}, "email": {"Grace@acme.test"},
+	res = post(t, "/pools/"+pool.ID+"/users", url.Values{"email": {"Grace@acme.test"},
 		"mode": {"password"}, "password": {"long enough"}, "email_verified": {"on"}})
 	if res.status != http.StatusOK || !strings.Contains(res.body, "The user was created.") || !strings.Contains(res.body, "grace@acme.test") {
 		t.Fatalf("create user: %d\n%s", res.status, res.body)
 	}
-	res = post(t, "/orgs/"+acme.ID+"/users", url.Values{"pool": {pool.ID}, "email": {"alan@acme.test"}, "mode": {"invite"}})
+	res = post(t, "/pools/"+pool.ID+"/users", url.Values{"email": {"alan@acme.test"}, "mode": {"invite"}})
 	if res.status != http.StatusOK || !strings.Contains(res.body, "emailed an invite") {
 		t.Fatalf("invite user: %d\n%s", res.status, res.body)
 	}
@@ -361,8 +361,16 @@ func TestConsoleUsers(t *testing.T) {
 		t.Fatalf("invite email %+v", m)
 	}
 
-	// The list searches by the start of the email.
-	list := get(t, "/orgs/"+acme.ID+"/users?q=GR")
+	// The org page links to the pool, whose Users tab searches by the
+	// start of the email.
+	if org := get(t, "/orgs/"+acme.ID); !strings.Contains(org.body, `<a href="/pools/`+pool.ID+`">Customers</a>`) {
+		t.Fatalf("org page:\n%s", org.body)
+	}
+	if details := get(t, "/pools/"+pool.ID); details.status != http.StatusOK || !strings.Contains(details.body, "<h1>Customers") ||
+		!strings.Contains(details.body, `data-copy="`+pool.ID+`"`) {
+		t.Fatalf("pool details: %d\n%s", details.status, details.body)
+	}
+	list := get(t, "/pools/"+pool.ID+"/users?q=GR")
 	if !strings.Contains(list.body, "grace@acme.test") || strings.Contains(list.body, "alan@acme.test") {
 		t.Fatalf("search:\n%s", list.body)
 	}
