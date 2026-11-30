@@ -30,6 +30,7 @@ import (
 	"github.com/aws/aws-lambda-go/lambda"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
+	"github.com/aws/aws-sdk-go-v2/service/sesv2"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 
 	"github.com/litelogin/litelogin/internal/admin"
@@ -109,6 +110,13 @@ func runLambda(logger *slog.Logger) error {
 		Store: st, Hasher: crypto.NewPasswordHasher(crypto.DefaultArgon2Params),
 		Cursor:            &admin.KMSCursors{KMS: kms.NewFromConfig(cfg), KeyID: env[envCursorKey]},
 		DefaultHostDomain: domain, Log: logger,
+	}
+	// Invites and two-factor reset notices are sent only when email is
+	// configured, as in the Admin API.
+	if from := os.Getenv("LITELOGIN_EMAIL_FROM"); from != "" {
+		svc.Email = email.Metered(&email.SES{
+			Client: sesv2.NewFromConfig(cfg), From: from, ConfigurationSet: os.Getenv("LITELOGIN_SES_CONFIGURATION"),
+		}, rec)
 	}
 	params := ssm.NewFromConfig(cfg)
 	srv := &console.Server{

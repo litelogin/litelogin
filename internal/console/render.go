@@ -150,6 +150,12 @@ type pageData struct {
 	App    *clientView
 	NewApp *clientForm
 
+	// UserList is a pool's users; User a user's page; NewUser the form
+	// to create one.
+	UserList *usersList
+	User     *userView
+	NewUser  *userForm
+
 	// Set by render.
 	Admin      *adminView
 	CSRF       string

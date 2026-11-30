@@ -378,7 +378,11 @@ module "console" {
   table_kms_key_arn    = module.kms.tables_key_arn
   cursor_key_arn       = module.admin.cursor_key_arn
   system_log_level     = local.system_log_level
-  reduced_metrics      = local.reduced_metrics
+
+  email_from                 = module.email.from_address
+  ses_configuration_set_name = module.email.configuration_set_name
+  ses_configuration_set_arn  = module.email.configuration_set_arn
+  reduced_metrics            = local.reduced_metrics
 }
 
 module "jobs" {

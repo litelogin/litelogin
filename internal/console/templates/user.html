@@ -1,0 +1,211 @@
+{{define "content"}}
+{{with .User}}
+<p class="crumbs"><a href="/orgs">Orgs</a> / <a href="/orgs/{{.Org.ID}}">{{.Org.Name}}</a> / <a href="/orgs/{{.Org.ID}}/users?pool={{.Pool.ID}}">Users</a></p>
+<h1>{{.Email}} <span class="status status-{{.Status}}">{{.Status}}</span></h1>
+<nav class="tabs" aria-label="User">
+  {{$id := .ID}}{{$tab := .Tab}}
+  {{range .Tabs}}<a href="/users/{{$id}}{{if .Slug}}/{{.Slug}}{{end}}"{{if eq .Slug $tab}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}
+</nav>
+{{if .Self}}<p class="hint">This is you.</p>{{end}}
+{{end}}
+{{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+{{$csrf := .CSRF}}
+{{with .User}}
+
+{{if eq .Tab ""}}
+<dl class="facts">
+  <dt>User ID</dt><dd><code>{{.ID}}</code> <button type="button" class="copy link" data-copy="{{.ID}}">Copy</button></dd>
+  <dt>Email</dt><dd>{{.Email}} {{if .EmailVerified}}(verified){{else}}(not verified){{end}}</dd>
+  <dt>User pool</dt><dd>{{.Pool.Name}} <code>{{.Pool.ID}}</code></dd>
+  <dt>Password</dt><dd>{{if .HasPassword}}Set{{if .PasswordUpdatedAt}} {{.PasswordUpdatedAt}}{{end}}{{else}}Not set{{end}}</dd>
+  <dt>Two-factor sign-in</dt><dd>{{if .MFAEnabled}}On{{else}}Off{{end}}</dd>
+  <dt>Linked accounts</dt><dd>{{.Identities}}</dd>
+  {{if .LockedUntil}}<dt>Locked out until</dt><dd>{{.LockedUntil}} <span class="hint">after too many wrong passwords</span></dd>{{end}}
+  <dt>Created</dt><dd>{{.CreatedAt}}</dd>
+  {{if .UpdatedAt}}<dt>Updated</dt><dd>{{.UpdatedAt}}</dd>{{end}}
+</dl>
+<h2>Email verification</h2>
+{{if .EmailVerified}}
+<p>The user's email is verified.</p>
+{{else}}
+<p>The user hasn't verified their email.{{if .Pool.RequireEmailVerified}} Their pool requires it, so they're asked to before they can sign in to an application.{{end}}</p>
+{{end}}
+<form method="post" action="/users/{{.ID}}/email-verified">
+  <input type="hidden" name="csrf" value="{{$csrf}}">
+  <input type="hidden" name="version" value="{{.Version}}">
+  {{if .EmailVerified}}
+  <input type="hidden" name="email_verified" value="false">
+  <button type="submit" class="button">Mark as not verified</button>
+  {{else}}
+  <input type="hidden" name="email_verified" value="true">
+  <button type="submit" class="button">Mark as verified</button>
+  {{end}}
+</form>
+{{end}}
+
+{{if eq .Tab "security"}}
+<h2>Password</h2>
+<p>Setting a password signs the user out everywhere: every session and refresh token stops working.</p>
+<form method="post" action="/users/{{.ID}}/password" class="stack">
+  <input type="hidden" name="csrf" value="{{$csrf}}">
+  <input type="hidden" name="version" value="{{.Version}}">
+  <label>New password <span class="hint">At least 8 characters.</span>
+    <input type="password" name="password" autocomplete="new-password" minlength="8" required></label>
+  <label>New password again <input type="password" name="password_again" autocomplete="new-password" minlength="8" required></label>
+  <p><button type="submit" class="button">Set password</button></p>
+</form>
+
+<h2>Two-factor sign-in</h2>
+{{if .MFAEnabled}}
+<p>The user signs in with a password and an authenticator app.{{if .MFALockedUntil}} Codes are refused until {{.MFALockedUntil}}, after too many wrong ones.{{end}}</p>
+<p>If they've lost both their authenticator app and their recovery codes, reset it: they sign in with their password alone again, and set up a new authenticator{{if .Pool.MFARequired}} right away, as their pool requires it{{else}} if they want to{{end}}.</p>
+<p><a class="button danger" href="/users/{{.ID}}/security?confirm=mfa">Reset two-factor sign-in</a></p>
+{{else}}
+<p>Off. {{if .Pool.MFARequired}}Their pool requires it, so they set it up the next time they sign in.{{else}}The user can turn it on from their account page.{{end}}</p>
+{{end}}
+
+<h2>Passkeys</h2>
+{{if .Passkeys}}
+<table>
+  <thead><tr><th>Name</th><th>Login host</th><th>Synced</th><th>Created</th><th>Last used</th><th></th></tr></thead>
+  <tbody>
+  {{$id := .ID}}
+  {{range .Passkeys}}<tr>
+    <td>{{.Name}}</td><td><code>{{.RPID}}</code></td><td>{{if .BackupEligible}}Yes{{else}}No{{end}}</td>
+    <td>{{.CreatedAt}}</td><td>{{or .LastUsedAt "Never"}}</td>
+    <td><a href="/users/{{$id}}/security?confirm=passkey&amp;target={{.ID}}">Remove</a></td>
+  </tr>{{end}}
+  </tbody>
+</table>
+{{else}}<p class="empty">No passkeys.</p>{{end}}
+
+{{if eq .Confirm "mfa"}}
+<dialog open class="confirm" aria-labelledby="mfa-title">
+  <h2 id="mfa-title">Reset two-factor sign-in?</h2>
+  <p>Only do this once you're sure the request comes from the user. Anyone with their password can then sign in. The user is signed out everywhere, and emailed that it was reset.</p>
+  <form method="post" action="/users/{{.ID}}/mfa-reset">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <button type="submit" class="button danger">Reset two-factor sign-in</button>
+    <a href="/users/{{.ID}}/security">Cancel</a>
+  </form>
+</dialog>
+{{end}}
+{{if eq .Confirm "passkey"}}
+<dialog open class="confirm" aria-labelledby="passkey-title">
+  <h2 id="passkey-title">Remove the passkey?</h2>
+  <p>It stops working at once, and the user is signed out everywhere, in case a session came from it.</p>
+  <form method="post" action="/users/{{.ID}}/passkeys/delete">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="hidden" name="passkey" value="{{.Target}}">
+    <button type="submit" class="button danger">Remove passkey</button>
+    <a href="/users/{{.ID}}/security">Cancel</a>
+  </form>
+</dialog>
+{{end}}
+{{end}}
+
+{{if eq .Tab "identities"}}
+<p>Accounts at identity providers the user signs in with.</p>
+{{if .Identities}}
+<table>
+  <thead><tr><th>Provider</th><th>Account</th><th>Linked</th><th>Last used</th><th></th></tr></thead>
+  <tbody>
+  {{$id := .ID}}
+  {{range .Identities}}<tr>
+    <td>{{.Provider}}</td><td>{{with .Email}}{{.}}<br>{{end}}<code>{{.Subject}}</code></td>
+    <td>{{.CreatedAt}}</td><td>{{or .LastUsedAt "Never"}}</td>
+    <td><a href="/users/{{$id}}/identities?confirm=unlink&amp;target={{.IDPID}}">Unlink</a></td>
+  </tr>{{end}}
+  </tbody>
+</table>
+{{else}}<p class="empty">No linked accounts.</p>{{end}}
+{{if eq .Confirm "unlink"}}
+<dialog open class="confirm" aria-labelledby="unlink-title">
+  <h2 id="unlink-title">Unlink the account?</h2>
+  <p>The user can't sign in with it any more, and is signed out everywhere. If it was their only way to sign in, they can still reset their password by email.</p>
+  <form method="post" action="/users/{{.ID}}/identities/unlink">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="hidden" name="idp" value="{{.Target}}">
+    <button type="submit" class="button danger">Unlink</button>
+    <a href="/users/{{.ID}}/identities">Cancel</a>
+  </form>
+</dialog>
+{{end}}
+{{end}}
+
+{{if eq .Tab "sessions"}}
+<p>The user's sessions at the org's login hosts, by the application they signed in to. Signing out everywhere also ends the refresh tokens applications hold.</p>
+{{if .Sessions}}
+<table>
+  <thead><tr><th>Application</th><th>Signed in</th><th>Last seen</th><th>Expires</th><th>IP address</th><th>Browser</th></tr></thead>
+  <tbody>
+  {{range .Sessions}}<tr>
+    <td>{{.App}}</td><td>{{.CreatedAt}}</td><td>{{.LastSeenAt}}</td><td>{{.ExpiresAt}}</td>
+    <td><code>{{.IP}}</code></td><td>{{.UserAgent}}</td>
+  </tr>{{end}}
+  </tbody>
+</table>
+{{else}}<p class="empty">No active sessions.</p>{{end}}
+<h2>Sign out everywhere</h2>
+<p>Every session, authorization code and refresh token stops working at once{{if .Self}}, including your session in this console{{end}}.</p>
+<p><a class="button danger" href="/users/{{.ID}}/sessions?confirm=revoke">Sign out everywhere</a></p>
+{{if eq .Confirm "revoke"}}
+<dialog open class="confirm" aria-labelledby="revoke-title">
+  <h2 id="revoke-title">Sign {{.Email}} out everywhere?</h2>
+  <p>They have to sign in again in every application.</p>
+  <form method="post" action="/users/{{.ID}}/sessions/revoke">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <button type="submit" class="button danger">Sign out everywhere</button>
+    <a href="/users/{{.ID}}/sessions">Cancel</a>
+  </form>
+</dialog>
+{{end}}
+{{end}}
+
+{{if eq .Tab "danger"}}
+<section class="danger-zone">
+  {{if eq .Status "active"}}
+  <h2>Disable</h2>
+  <p>A disabled user can't sign in, and every session and refresh token stops working. Their account is kept, and can be enabled again.</p>
+  <p><a class="button danger" href="/users/{{.ID}}/danger?confirm=disable">Disable user</a></p>
+  {{else}}
+  <h2>Enable</h2>
+  <p>The user is disabled: they can't sign in.</p>
+  <form method="post" action="/users/{{.ID}}/status">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="hidden" name="status" value="active">
+    <button type="submit" class="button">Enable user</button>
+  </form>
+  {{end}}
+  <h2>Delete</h2>
+  <p>Deleting the user can't be undone. Their sessions, passkeys and linked accounts go with them.</p>
+  <p><a class="button danger" href="/users/{{.ID}}/danger?confirm=delete">Delete user</a></p>
+</section>
+{{if eq .Confirm "disable"}}
+<dialog open class="confirm" aria-labelledby="disable-title">
+  <h2 id="disable-title">Disable {{.Email}}?</h2>
+  <p>They're signed out everywhere at once{{if .Self}}, and so are you: you can't use the console until another admin enables you{{end}}.</p>
+  <form method="post" action="/users/{{.ID}}/status">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <input type="hidden" name="status" value="disabled">
+    <button type="submit" class="button danger">Disable</button>
+    <a href="/users/{{.ID}}/danger">Cancel</a>
+  </form>
+</dialog>
+{{end}}
+{{if eq .Confirm "delete"}}
+<dialog open class="confirm" aria-labelledby="delete-title">
+  <h2 id="delete-title">Delete {{.Email}}?</h2>
+  <p>This can't be undone{{if .Self}}, and you lose access to the console{{end}}. Type the user's email, <code>{{.Email}}</code>, to delete them.</p>
+  <form method="post" action="/users/{{.ID}}/delete" class="stack">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    <label>Email <input name="confirm_email" autocomplete="off" required></label>
+    <p><button type="submit" class="button danger">Delete user</button> <a href="/users/{{.ID}}/danger">Cancel</a></p>
+  </form>
+</dialog>
+{{end}}
+{{end}}
+
+{{end}}
+{{end}}
