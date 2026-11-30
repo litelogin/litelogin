@@ -184,6 +184,16 @@ func partial(r *http.Request) bool {
 // or style, and no eval, so htmx's features that evaluate JavaScript
 // (hx-on, trigger filters, js: values) don't run either.
 func (s *Server) render(w http.ResponseWriter, r *http.Request, v *viewer, status int, name string, d pageData) {
+	block := "layout"
+	if partial(r) {
+		block = "content"
+	}
+	s.renderBlock(w, r, v, status, name, block, d)
+}
+
+// renderBlock writes one named block of a page's template: the whole page
+// ("layout"), its content, or a fragment htmx polls, such as a status.
+func (s *Server) renderBlock(w http.ResponseWriter, r *http.Request, v *viewer, status int, name, block string, d pageData) {
 	tmpls, err := loadPages()
 	tmpl := tmpls[name]
 	if err != nil || tmpl == nil {
@@ -195,10 +205,6 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, v *viewer, statu
 		d.Admin = &adminView{Email: v.user.Email}
 		d.CSRF = ensureCSRF(w, r)
 		d.AccountURL = strings.TrimSuffix(s.Issuer, "/") + "/account"
-	}
-	block := "layout"
-	if partial(r) {
-		block = "content"
 	}
 	var buf bytes.Buffer
 	if err := tmpl.ExecuteTemplate(&buf, block, d); err != nil {

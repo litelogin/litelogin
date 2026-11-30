@@ -449,7 +449,8 @@ func TestConsoleUsers(t *testing.T) {
 	}
 }
 
-// TestConsolePools creates a user pool from the org page.
+// TestConsolePools creates a user pool from the org page, changes its
+// settings and deletes it.
 func TestConsolePools(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -489,10 +490,74 @@ func TestConsolePools(t *testing.T) {
 	if err != nil || len(pools) != 2 {
 		t.Fatalf("pools %+v %v", pools, err)
 	}
+	var staff, customers store.Pool
 	for _, p := range pools {
-		if p.Name == "Staff" && (!p.MFARequired || p.RequireEmailVerified || p.Description != "Acme's staff") {
-			t.Fatalf("created pool %+v", p)
+		if p.Name == "Staff" {
+			staff = p
+		} else {
+			customers = p
 		}
+	}
+	if !staff.MFARequired || staff.RequireEmailVerified || staff.Description != "Acme's staff" {
+		t.Fatalf("created pool %+v", staff)
+	}
+	get := func(path string) response { return fetch(t, c.browser, http.MethodGet, c.srv.URL+path, nil) }
+	postTo := func(path string, form url.Values) response {
+		form.Set("csrf", csrf[1])
+		return fetch(t, c.browser, http.MethodPost, c.srv.URL+path, form)
+	}
+
+	// Settings save with the version; a stale save shows what changed.
+	details := get("/pools/" + staff.ID)
+	version := versionField(t, details.body)
+	settings := url.Values{"version": {version}, "name": {"Staff"}, "description": {"Employees"}, "require_email_verified": {"on"}}
+	if res := postTo("/pools/"+staff.ID+"/settings", settings); res.status != http.StatusOK || !strings.Contains(res.body, "Saved.") {
+		t.Fatalf("save pool: %d\n%s", res.status, res.body)
+	}
+	if got, _ := h.st.GetPool(ctx, staff.ID); got.Description != "Employees" || !got.RequireEmailVerified || got.MFARequired {
+		t.Fatalf("saved pool %+v", got)
+	}
+	settings.Set("name", "Workers")
+	res = postTo("/pools/"+staff.ID+"/settings", settings)
+	if res.status != http.StatusUnprocessableEntity || !strings.Contains(res.body, "Another admin saved this pool") ||
+		!strings.Contains(res.body, `value="Workers"`) {
+		t.Fatalf("stale save: %d\n%s", res.status, res.body)
+	}
+
+	// The default pool serves the org's login host, so it can't be
+	// deleted, and says why.
+	if res := get("/pools/" + customers.ID); !strings.Contains(res.body, "1 login host uses this pool") ||
+		strings.Contains(res.body, "confirm=delete") {
+		t.Fatalf("pool in use:\n%s", res.body)
+	}
+	if res := postTo("/pools/"+customers.ID+"/delete", url.Values{"confirm_name": {"Customers"}}); res.status != http.StatusUnprocessableEntity ||
+		!strings.Contains(res.body, "still uses this pool") {
+		t.Fatalf("deleting a pool in use: %d\n%s", res.status, res.body)
+	}
+
+	// Deleting needs the name typed, then shows the deletion polling
+	// until the Worker is done.
+	if res := postTo("/pools/"+staff.ID+"/delete", url.Values{"confirm_name": {"staff"}}); res.status != http.StatusUnprocessableEntity ||
+		!strings.Contains(res.body, "<dialog open") {
+		t.Fatalf("delete with the wrong name: %d\n%s", res.status, res.body)
+	}
+	res = postTo("/pools/"+staff.ID+"/delete", url.Values{"confirm_name": {"Staff"}})
+	if res.status != http.StatusOK || !strings.Contains(res.body, `hx-trigger="every 5s"`) || strings.Contains(res.body, `/settings"`) {
+		t.Fatalf("delete: %d\n%s", res.status, res.body)
+	}
+	statusPath := "/pools/" + staff.ID + "/status?org=" + acme.ID
+	if res := get(statusPath); !strings.Contains(res.body, `hx-trigger="every 5s"`) || strings.Contains(res.body, "<html") {
+		t.Fatalf("status while deleting:\n%s", res.body)
+	}
+	if _, err := h.st.DeletePoolUsers(ctx, staff.ID, 100); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.st.DeletePool(ctx, staff.ID); err != nil {
+		t.Fatal(err)
+	}
+	if res := get(statusPath); strings.Contains(res.body, "hx-trigger") || !strings.Contains(res.body, "The pool and its users were deleted.") ||
+		!strings.Contains(res.body, `href="/orgs/`+acme.ID+`"`) {
+		t.Fatalf("status once deleted:\n%s", res.body)
 	}
 }
 

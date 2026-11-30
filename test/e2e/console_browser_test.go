@@ -151,6 +151,31 @@ func TestConsoleInChrome(t *testing.T) {
 	}
 	noViolations("the new application's page")
 
+	// A pool being deleted polls its status, and the status box stops
+	// polling once the pool is gone, without a reload.
+	staffName := "Staff"
+	staff, err := svc.CreatePool(ctx, admin.Principal{Operator: true}, acme.ID, admin.PoolInput{Name: &staffName})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.DeletePool(ctx, admin.Principal{Operator: true}, staff.ID); err != nil {
+		t.Fatal(err)
+	}
+	c.Call("Page.navigate", map[string]any{"url": base.String() + "/pools/" + staff.ID}, nil)
+	c.WaitFor(`document.readyState === 'complete' && window.htmx && document.querySelector('#pool-status[hx-trigger]')`)
+	c.Eval(`window.sameDocument = true`)
+	if _, err := st.DeletePoolUsers(ctx, staff.ID, 100); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeletePool(ctx, staff.ID); err != nil {
+		t.Fatal(err)
+	}
+	c.WaitFor(`document.querySelector('#pool-status') && document.querySelector('#pool-status').textContent.includes('were deleted')`)
+	if v := c.Eval(`window.sameDocument === true && !document.querySelector('#pool-status').hasAttribute('hx-trigger')`); v != true {
+		t.Error("the deleted pool's status reloaded the page, or kept polling")
+	}
+	noViolations("a pool being deleted")
+
 	// Signing out ends at the login host's sign-out page, then comes
 	// back.
 	c.Eval(`document.querySelector('form[action="/logout"] button').click()`)

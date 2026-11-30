@@ -8,17 +8,63 @@
 </nav>
 {{end}}
 {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
 {{with .PoolPage}}
 
 {{if eq .Tab ""}}
+{{template "pool-status" $}}
 <dl class="facts">
   <dt>Pool ID</dt><dd><code>{{.ID}}</code> <button type="button" class="copy link" data-copy="{{.ID}}">Copy</button></dd>
-  {{if .Description}}<dt>Description</dt><dd>{{.Description}}</dd>{{end}}
-  <dt>Email verification</dt><dd>{{if .RequireEmailVerified}}Required before signing in to an application{{else}}Not required{{end}}</dd>
-  <dt>Two-factor sign-in</dt><dd>{{if .MFARequired}}Required{{else}}Optional{{end}}</dd>
   <dt>Created</dt><dd>{{.CreatedAt}}</dd>
   {{if .UpdatedAt}}<dt>Updated</dt><dd>{{.UpdatedAt}}</dd>{{end}}
 </dl>
+
+{{if eq .Status "active"}}
+<h2>Settings</h2>
+{{with .Changes}}
+<div class="conflict" role="alert">
+  <p>Another admin saved this pool while you were editing it. It now has:</p>
+  <ul>{{range .}}<li>{{.Label}}: <code>{{.Now}}</code></li>{{end}}</ul>
+  <p>Your changes are below, unsaved. Save again to replace theirs.</p>
+</div>
+{{end}}
+<form method="post" action="/pools/{{.ID}}/settings" class="stack">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="version" value="{{.Form.Version}}">
+  <label>Name <input name="name" value="{{.Form.Name}}" required maxlength="100"></label>
+  <label>Description <input name="description" value="{{.Form.Description}}" maxlength="500"></label>
+  <fieldset>
+    <legend>Sign-in</legend>
+    <label class="check"><input type="checkbox" name="require_email_verified"{{if .Form.RequireEmailVerified}} checked{{end}}>
+      Require a verified email <span class="hint">Users verify their email before they can sign in to an application.</span></label>
+    <label class="check"><input type="checkbox" name="mfa_required"{{if .Form.MFARequired}} checked{{end}}>
+      Require two-factor sign-in <span class="hint">Users sign in with a passkey, or a password and an authenticator app. Users without either set one up at their next sign-in.</span></label>
+  </fieldset>
+  <p><button type="submit" class="button">Save</button></p>
+</form>
+
+<section class="danger-zone">
+  <h2>Delete</h2>
+  <p>Deleting the pool deletes all of its users, with their sessions, passkeys and linked accounts, and its identity providers. It can't be undone. The users are deleted in the background, which takes a while for a large pool.</p>
+  {{if .InUse}}
+  <p><button type="button" class="button danger" disabled aria-describedby="pool-in-use">Delete pool</button></p>
+  <p class="hint" id="pool-in-use">{{.InUse}}</p>
+  {{else}}
+  <p><a class="button danger" href="/pools/{{.ID}}?confirm=delete">Delete pool</a></p>
+  {{end}}
+</section>
+{{if eq .Confirm "delete"}}
+<dialog open class="confirm" aria-labelledby="delete-title">
+  <h2 id="delete-title">Delete {{.Name}}?</h2>
+  <p>All of its users are deleted. This can't be undone. Type the pool's name, <code>{{.Name}}</code>, to delete it.</p>
+  <form method="post" action="/pools/{{.ID}}/delete" class="stack">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <label>Name <input name="confirm_name" autocomplete="off" required></label>
+    <p><button type="submit" class="button danger">Delete pool</button> <a href="/pools/{{.ID}}">Cancel</a></p>
+  </form>
+</dialog>
+{{end}}
+{{end}}
 {{end}}
 
 {{if eq .Tab "users"}}
@@ -29,7 +75,7 @@
     <input type="search" name="q" value="{{.Query}}" placeholder="Email starts with…" aria-label="Email starts with">
     <button type="submit" class="button">Search</button>
   </form>
-  <a class="button" href="/pools/{{$pool.ID}}/users/new">New user</a>
+  {{if eq $pool.Status "active"}}<a class="button" href="/pools/{{$pool.ID}}/users/new">New user</a>{{end}}
 </div>
 {{if .Users}}
 <table>
@@ -52,5 +98,21 @@
 {{end}}
 {{end}}
 
+{{end}}
+{{end}}
+
+{{/* The status of a pool being deleted. htmx polls it every 5 seconds,
+     replacing the box with the answer; the answer stops polling once the
+     pool is gone. Without JavaScript, reloading the page shows the same. */}}
+{{define "pool-status"}}
+{{with .PoolPage}}{{if eq .Status "deleting"}}
+<div id="pool-status" class="secret" role="status" hx-get="/pools/{{.ID}}/status?org={{.Org.ID}}" hx-trigger="every 5s" hx-swap="outerHTML">
+  <p><strong>Deleting.</strong> The pool's users are being deleted in the background. This page updates when it's done.</p>
+</div>
+{{else}}<div id="pool-status"></div>{{end}}
+{{else}}
+<div id="pool-status" class="notice" role="status">
+  <p>The pool and its users were deleted.{{with $.Org}} <a href="/orgs/{{.ID}}">Back to {{.Name}}</a>{{end}}</p>
+</div>
 {{end}}
 {{end}}
