@@ -1,0 +1,21 @@
+{{define "content"}}
+<p class="crumbs"><a href="/orgs">Orgs</a> / <a href="/orgs/{{.Org.ID}}">{{.Org.Name}}</a></p>
+<h1>New user pool</h1>
+{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+{{with .NewPool}}
+<p>A user pool is a set of users with their own accounts: an email is unique within its pool. Its users sign in on the login hosts that serve it.</p>
+<form method="post" action="/orgs/{{$.Org.ID}}/pools" class="stack">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <label>Name <input name="name" value="{{.Name}}" required maxlength="100"></label>
+  <label>Description <input name="description" value="{{.Description}}" maxlength="500"></label>
+  <fieldset>
+    <legend>Sign-in</legend>
+    <label class="check"><input type="checkbox" name="require_email_verified"{{if .RequireEmailVerified}} checked{{end}}>
+      Require a verified email <span class="hint">Users verify their email before they can sign in to an application.</span></label>
+    <label class="check"><input type="checkbox" name="mfa_required"{{if .MFARequired}} checked{{end}}>
+      Require two-factor sign-in <span class="hint">Users sign in with a passkey, or a password and an authenticator app, and set one up at their next sign-in.</span></label>
+  </fieldset>
+  <p><button type="submit" class="button">Create user pool</button> <a href="/orgs/{{$.Org.ID}}">Cancel</a></p>
+</form>
+{{end}}
+{{end}}

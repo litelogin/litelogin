@@ -10,7 +10,7 @@ import (
 )
 
 // TestUserPagesRender renders every user tab, with each dialog, both of a
-// pool's tabs, and the new-user form, so a template mistake fails here and not
+// pool's tabs, the new-user and new-pool forms and the org page's pools, so a template mistake fails here and not
 // in a browser.
 func TestUserPagesRender(t *testing.T) {
 	tmpls, err := loadPages()
@@ -94,6 +94,19 @@ func TestUserPagesRender(t *testing.T) {
 	}
 	if strings.Contains(form, `name="pool"`) {
 		t.Error("the new user form still picks a pool")
+	}
+	newPool := render("pool_new", pageData{Title: "New user pool", Org: org, CSRF: "tok", Error: "Name is required.",
+		NewPool: &poolForm{Description: "Staff", MFARequired: true}})
+	for _, w := range []string{`action="/orgs/org-1/pools"`, `value="Staff"`, `name="mfa_required" checked`, "Name is required."} {
+		if !strings.Contains(newPool, w) {
+			t.Errorf("new pool form lacks %q", w)
+		}
+	}
+	orgPage := render("org", pageData{Title: "Acme", Org: org, Pools: []admin.Pool{*pool}})
+	for _, w := range []string{`href="/orgs/org-1/pools/new"`, `<a href="/pools/pool-1">Customers</a>`} {
+		if !strings.Contains(orgPage, w) {
+			t.Errorf("org page lacks %q", w)
+		}
 	}
 }
 

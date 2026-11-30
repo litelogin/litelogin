@@ -449,6 +449,53 @@ func TestConsoleUsers(t *testing.T) {
 	}
 }
 
+// TestConsolePools creates a user pool from the org page.
+func TestConsolePools(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	acme := &store.Org{ID: crypto.NewID(), Name: "Acme"}
+	if err := h.st.CreateOrgWithHost(ctx, acme, &store.Pool{ID: crypto.NewID(), Name: "Customers"},
+		&store.LoginHost{Host: "acme.login.test", HostSettings: store.HostSettings{SessionTTL: 3600, SessionIdleTTL: 600}}); err != nil {
+		t.Fatal(err)
+	}
+	c := startConsole(t, h)
+	org := c.signIn(t, "/orgs/"+acme.ID)
+	if !strings.Contains(org.body, `href="/orgs/`+acme.ID+`/pools/new"`) {
+		t.Fatalf("org page has no New pool button:\n%s", org.body)
+	}
+	page := fetch(t, c.browser, http.MethodGet, c.srv.URL+"/orgs/"+acme.ID+"/pools/new", nil)
+	csrf := regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindStringSubmatch(page.body)
+	if page.status != http.StatusOK || csrf == nil || !strings.Contains(page.body, "<h1>New user pool") {
+		t.Fatalf("new pool page: %d\n%s", page.status, page.body)
+	}
+	post := func(form url.Values) response {
+		form.Set("csrf", csrf[1])
+		return fetch(t, c.browser, http.MethodPost, c.srv.URL+"/orgs/"+acme.ID+"/pools", form)
+	}
+
+	// A form that isn't valid comes back with what's wrong, as typed.
+	res := post(url.Values{"name": {"  "}, "description": {"Acme's staff"}, "mfa_required": {"on"}})
+	if res.status != http.StatusUnprocessableEntity || !strings.Contains(res.body, "Name is required") ||
+		!strings.Contains(res.body, `value="Acme&#39;s staff"`) || !strings.Contains(res.body, `name="mfa_required" checked`) {
+		t.Fatalf("invalid pool: %d\n%s", res.status, res.body)
+	}
+
+	// Creating it shows the new pool's details.
+	res = post(url.Values{"name": {"Staff"}, "description": {"Acme's staff"}, "mfa_required": {"on"}})
+	if res.status != http.StatusOK || !strings.Contains(res.body, "<h1>Staff") || !strings.Contains(res.body, "The user pool was created.") {
+		t.Fatalf("create pool: %d\n%s", res.status, res.body)
+	}
+	pools, err := h.st.ListPools(ctx, acme.ID)
+	if err != nil || len(pools) != 2 {
+		t.Fatalf("pools %+v %v", pools, err)
+	}
+	for _, p := range pools {
+		if p.Name == "Staff" && (!p.MFARequired || p.RequireEmailVerified || p.Description != "Acme's staff") {
+			t.Fatalf("created pool %+v", p)
+		}
+	}
+}
+
 func versionField(t *testing.T, body string) string {
 	t.Helper()
 	m := regexp.MustCompile(`name="version" value="(\d+)"`).FindStringSubmatch(body)
