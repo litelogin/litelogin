@@ -1,0 +1,16 @@
+{{define "content"}}
+<h1>Signing keys</h1>
+{{with .Keys}}
+<p>One set of keys signs every org's tokens. The private keys never leave KMS. A daily job rotates them: by default, a new key is published {{.PublishHours}} hours before it starts signing, keys sign for {{.RotateDays}} days, and a retired key stays published for {{.RemoveHours}} hours so tokens it signed still verify.</p>
+{{if .Stale}}<p class="error" role="alert">{{.Stale}}</p>{{else}}<p class="notice" role="status">Rotation is keeping up: the active key is {{.ActiveDays}} days old.</p>{{end}}
+<table>
+  <thead><tr><th>Key ID</th><th>Status</th><th>Algorithm</th><th>Created</th><th>Activated</th><th>Retired</th></tr></thead>
+  <tbody>
+  {{range .Keys}}<tr>
+    <td><code>{{.KID}}</code></td><td><span class="status status-{{.Status}}">{{.Status}}</span></td><td>{{.Alg}}</td>
+    <td>{{.CreatedAt}}</td><td>{{.ActivatedAt}}</td><td>{{.RetiredAt}}</td>
+  </tr>{{else}}<tr><td colspan="6" class="empty">No keys.</td></tr>{{end}}
+  </tbody>
+</table>
+{{end}}
+{{end}}

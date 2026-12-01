@@ -13,7 +13,11 @@
 <header class="top">
   <a class="brand" href="/">LiteLogin <span>console</span></a>
   {{if .Admin}}
-  <nav aria-label="Console" hx-boost:inherited="true"><a href="/orgs"{{if eq .Title "Orgs"}} aria-current="page"{{end}}>Orgs</a></nav>
+  <nav aria-label="Console" hx-boost:inherited="true">
+    <a href="/orgs"{{if eq .Title "Orgs"}} aria-current="page"{{end}}>Orgs</a>
+    <a href="/admins"{{if eq .Title "Admins"}} aria-current="page"{{end}}>Admins</a>
+    <a href="/signing-keys"{{if eq .Title "Signing keys"}} aria-current="page"{{end}}>Signing keys</a>
+  </nav>
   <div class="me">
     <span class="who">{{.Admin.Email}}</span>
     <a href="{{.AccountURL}}">Account</a>

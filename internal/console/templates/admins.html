@@ -1,0 +1,28 @@
+{{define "content"}}
+{{with .Admins}}
+<div class="toolbar">
+  <h1>Admins</h1>
+  <a class="button" href="/pools/{{.Pool.ID}}/users/new">Invite admin</a>
+</div>
+<p>Admins are the users of the console's own user pool, <a href="/pools/{{.Pool.ID}}">{{.Pool.Name}}</a>. <strong>Every admin manages every org</strong>, as the CLI does, so keep this list to the people who run the deployment. To remove someone's access, disable or delete them on their page.</p>
+<form method="get" action="/admins" class="inline search" role="search">
+  <input type="search" name="q" value="{{.Query}}" placeholder="Email starts with…" aria-label="Email starts with">
+  <button type="submit" class="button">Search</button>
+</form>
+{{if .Users}}
+<table>
+  <thead><tr><th>Email</th><th>Status</th><th>Added</th></tr></thead>
+  <tbody>
+  {{range .Users}}<tr>
+    <td><a href="/users/{{.ID}}">{{.Email}}</a></td>
+    <td><span class="status status-{{.Status}}">{{.Status}}</span></td>
+    <td>{{.CreatedAt}}</td>
+  </tr>{{end}}
+  </tbody>
+</table>
+{{if .NextPage}}<p><a href="{{.NextPage}}">Next page</a></p>{{end}}
+{{else if .Query}}
+<p class="empty">No admin's email starts with <code>{{.Query}}</code>.</p>
+{{end}}
+{{end}}
+{{end}}

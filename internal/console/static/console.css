@@ -176,8 +176,9 @@ td form { margin: 0; }
   color: var(--ok);
   background: var(--ok-background);
 }
-.status-pending, .status-deleting, .status-removing { color: var(--warn); background: var(--warn-background); }
+.status-pending, .status-deleting, .status-removing, .status-next { color: var(--warn); background: var(--warn-background); }
 .status-suspended, .status-disabled { color: var(--bad); background: var(--bad-background); }
+.status-retired { color: var(--muted); background: rgba(255, 255, 255, .08); }
 
 /* ---- Buttons ---- */
 .button {
@@ -258,6 +259,7 @@ form.inline .button { box-shadow: none; }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 16px; }
 .toolbar form.inline { flex: 1; }
 .toolbar h1 { margin: 0; }
+form.search { margin: 0 0 16px; }
 
 /* ---- Confirmation dialogs and the danger zone ---- */
 dialog.confirm {

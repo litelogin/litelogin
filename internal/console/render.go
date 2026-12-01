@@ -161,6 +161,10 @@ type pageData struct {
 	HostPage *hostView
 	NewHost  *newHost
 
+	// Keys and Admins are the deployment pages.
+	Keys   *keysPage
+	Admins *adminsPage
+
 	OrgEdit    *orgEdit
 	NewOrg     *orgForm
 	HostDomain string
