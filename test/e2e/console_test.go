@@ -772,6 +772,30 @@ func TestConsoleHosts(t *testing.T) {
 	}
 }
 
+// TestConsoleOperatorPages shows the signing keys and the console's
+// admins.
+func TestConsoleOperatorPages(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	c := startConsole(t, h)
+	res := c.signIn(t, "/signing-keys")
+	keys, err := h.st.ListSigningKeys(ctx)
+	if err != nil || len(keys) == 0 {
+		t.Fatalf("keys %v %v", keys, err)
+	}
+	if res.status != http.StatusOK || !strings.Contains(res.body, keys[0].KID) || !strings.Contains(res.body, "Rotation is keeping up") {
+		t.Fatalf("signing keys: %d\n%s", res.status, res.body)
+	}
+	res = fetch(t, c.browser, http.MethodGet, c.srv.URL+"/admins", nil)
+	if res.status != http.StatusOK || !strings.Contains(res.body, `href="/users/`+h.user.ID+`"`) ||
+		!strings.Contains(res.body, `href="/pools/`+h.pool.ID+`/users/new"`) {
+		t.Fatalf("admins: %d\n%s", res.status, res.body)
+	}
+	if res := fetch(t, c.browser, http.MethodGet, c.srv.URL+"/admins?q=nobody", nil); strings.Contains(res.body, h.user.Email+"</a>") {
+		t.Fatalf("admins search:\n%s", res.body)
+	}
+}
+
 func versionField(t *testing.T, body string) string {
 	t.Helper()
 	m := regexp.MustCompile(`name="version" value="(\d+)"`).FindStringSubmatch(body)
