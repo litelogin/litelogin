@@ -55,8 +55,8 @@ resource "aws_kms_alias" "mfa" {
 
 # Identity providers' secrets (an org's client secrets and Apple keys for
 # social sign-in) must be read back, so they're encrypted with this key,
-# bound to their pool and provider by the encryption context. The Admin
-# Lambda may only encrypt with it and the Auth Lambda only decrypt.
+# bound to their pool and provider by the encryption context. The Admin and
+# Console Lambdas may only encrypt with it and the Auth Lambda only decrypt.
 # Deleting the key makes every provider's secrets unusable: they'd have to
 # be set again.
 resource "aws_kms_key" "idp" {

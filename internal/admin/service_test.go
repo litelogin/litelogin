@@ -261,6 +261,7 @@ func tenantOps(s *Service, st *store.Store, tn *tenant) []op {
 		}},
 		{"ListIDPs", func(ctx context.Context, p Principal) error { return ignore(s.ListIDPs(ctx, p, tn.pool)) }},
 		{"GetIDP", func(ctx context.Context, p Principal) error { return ignore(s.GetIDP(ctx, p, tn.pool, tn.idp)) }},
+		{"IDPCallbackURLs", func(ctx context.Context, p Principal) error { return ignore(s.IDPCallbackURLs(ctx, p, tn.pool)) }},
 		{"UpdateIDP", func(ctx context.Context, p Principal) error {
 			return ignore(s.UpdateIDP(ctx, p, tn.pool, tn.idp, idpVersion(ctx), IDPInput{Name: str("Renamed")}))
 		}},

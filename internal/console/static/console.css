@@ -260,6 +260,10 @@ form.inline .button { box-shadow: none; }
 .toolbar form.inline { flex: 1; }
 .toolbar h1 { margin: 0; }
 form.search { margin: 0 0 16px; }
+ul.plain, ul.choices { list-style: none; padding: 0; margin: 0 0 16px; display: grid; gap: 6px; }
+ul.choices { gap: 12px; }
+ul.choices .hint { margin-left: 8px; }
+.toolbar > p { margin: 0; }
 
 /* ---- Confirmation dialogs and the danger zone ---- */
 dialog.confirm {

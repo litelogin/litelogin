@@ -19,6 +19,7 @@ import (
 	"github.com/litelogin/litelogin/internal/crypto"
 	"github.com/litelogin/litelogin/internal/email"
 	"github.com/litelogin/litelogin/internal/httpx"
+	"github.com/litelogin/litelogin/internal/secretbox"
 	"github.com/litelogin/litelogin/internal/store"
 )
 
@@ -122,7 +123,11 @@ func startConsole(t *testing.T, h *harness) *testConsole {
 	cursor, _ := admin.NewCursorSigner(bytes.Repeat([]byte("k"), 32))
 	srv.URL = base
 	mail := &email.Recorder{}
-	srv.Service = &admin.Service{Store: h.st, Cursor: cursor, DefaultHostDomain: "login.test", Email: mail,
+	secrets, err := secretbox.NewLocal(secretbox.LocalDevKey[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Service = &admin.Service{Store: h.st, Cursor: cursor, DefaultHostDomain: "login.test", Email: mail, Secrets: secrets,
 		CustomHostTarget: "routing.cloudfront.test",
 		Hasher:           crypto.NewPasswordHasher(crypto.Argon2Params{MemoryKiB: 64, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32})}
 	client, secret := h.newClient(t, "Console", "confidential", []string{ts.URL + "/callback"}, []string{ts.URL + "/signed-out"})
@@ -793,6 +798,107 @@ func TestConsoleOperatorPages(t *testing.T) {
 	}
 	if res := fetch(t, c.browser, http.MethodGet, c.srv.URL+"/admins?q=nobody", nil); strings.Contains(res.body, h.user.Email+"</a>") {
 		t.Fatalf("admins search:\n%s", res.body)
+	}
+}
+
+// TestConsoleIdentityProviders adds, edits, rekeys and deletes a pool's
+// identity providers through the console's pages.
+func TestConsoleIdentityProviders(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	acme := &store.Org{ID: crypto.NewID(), Name: "Acme"}
+	pool := &store.Pool{ID: crypto.NewID(), Name: "Customers"}
+	if err := h.st.CreateOrgWithHost(ctx, acme, pool,
+		&store.LoginHost{Host: "acme.login.test", HostSettings: store.HostSettings{SessionTTL: 3600, SessionIdleTTL: 600}}); err != nil {
+		t.Fatal(err)
+	}
+	c := startConsole(t, h)
+	base := "/pools/" + pool.ID
+	page := c.signIn(t, base+"/idps")
+	if !strings.Contains(page.body, "no identity providers yet") ||
+		!strings.Contains(page.body, `data-copy="https://acme.login.test/federation/callback"`) {
+		t.Fatalf("empty tab:\n%s", page.body)
+	}
+	csrf := regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindStringSubmatch(page.body)[1]
+	get := func(path string) response { return fetch(t, c.browser, http.MethodGet, c.srv.URL+path, nil) }
+	post := func(path string, form url.Values) response {
+		form.Set("csrf", csrf)
+		return fetch(t, c.browser, http.MethodPost, c.srv.URL+path, form)
+	}
+
+	// Adding: a type first; a secret is required, and never shown again.
+	if res := get(base + "/new-idp?type=oidc"); !strings.Contains(res.body, `name="scopes" value="openid email"`) {
+		t.Fatalf("new provider form:\n%s", res.body)
+	}
+	add := url.Values{"type": {"oidc"}, "id": {"google"}, "name": {"Google"}, "issuer": {"http://accounts.google.com"},
+		"client_id": {"cid"}, "scopes": {"openid email"}, "enabled": {"on"}}
+	if res := post(base+"/idps", add); res.status != http.StatusUnprocessableEntity || !strings.Contains(res.body, "Enter the client secret") {
+		t.Fatalf("no secret: %d\n%s", res.status, res.body)
+	}
+	add.Set("client_secret", "first-secret")
+	res := post(base+"/idps", add)
+	if res.status != http.StatusUnprocessableEntity || !strings.Contains(res.body, "Issuer must be an https URL") ||
+		!strings.Contains(res.body, `name="id" value="google"`) || strings.Contains(res.body, "first-secret") {
+		t.Fatalf("bad issuer: %d\n%s", res.status, res.body)
+	}
+	add.Set("issuer", "https://accounts.google.com")
+	if res := post(base+"/idps", add); res.status != http.StatusOK || !strings.Contains(res.body, "identity provider was added") ||
+		!strings.Contains(res.body, "A secret is set") {
+		t.Fatalf("add: %d\n%s", res.status, res.body)
+	}
+	stored, err := h.st.GetIDP(ctx, pool.ID, "google")
+	if err != nil || len(stored.ClientSecret) == 0 || bytes.Contains(stored.ClientSecret, []byte("first-secret")) {
+		t.Fatalf("stored %+v %v", stored, err)
+	}
+	sealed := stored.ClientSecret
+
+	// Settings save with the version; a stale save lists what changed.
+	idpPage := base + "/idps/google"
+	version := versionField(t, get(idpPage).body)
+	settings := url.Values{"version": {version}, "name": {"Google Workspace"}, "issuer": {"https://accounts.google.com"},
+		"client_id": {"cid"}, "scopes": {"openid email profile"}, "mfa_amr": {"mfa"}, "enabled": {"on"}}
+	if res := post(idpPage+"/settings", settings); res.status != http.StatusOK || !strings.Contains(res.body, "Saved.") {
+		t.Fatalf("save: %d\n%s", res.status, res.body)
+	}
+	if got, _ := h.st.GetIDP(ctx, pool.ID, "google"); got.Name != "Google Workspace" || len(got.MFAAMR) != 1 || !bytes.Equal(got.ClientSecret, sealed) {
+		t.Fatalf("saved %+v", got)
+	}
+	settings.Set("name", "Mine")
+	if res := post(idpPage+"/settings", settings); res.status != http.StatusUnprocessableEntity ||
+		!strings.Contains(res.body, "Name: <code>Google Workspace</code>") || !strings.Contains(res.body, `value="Mine"`) {
+		t.Fatalf("stale save: %d\n%s", res.status, res.body)
+	}
+
+	// Replacing the secret.
+	version = versionField(t, get(idpPage).body)
+	if res := post(idpPage+"/secret", url.Values{"version": {version}, "client_secret": {"second-secret"}}); res.status != http.StatusOK ||
+		!strings.Contains(res.body, "secret was replaced") {
+		t.Fatalf("replace secret: %d\n%s", res.status, res.body)
+	}
+	if got, _ := h.st.GetIDP(ctx, pool.ID, "google"); bytes.Equal(got.ClientSecret, sealed) || got.Name != "Google Workspace" {
+		t.Fatalf("after replacing the secret %+v", got)
+	}
+
+	// Deleting: not while a login host shows it.
+	host := "/hosts/acme.login.test"
+	if res := post(host+"/signin", url.Values{"version": {versionField(t, get(host).body)}, "idp": {"google"}}); res.status != http.StatusOK {
+		t.Fatalf("show on the host: %d\n%s", res.status, res.body)
+	}
+	if res := get(idpPage + "?confirm=delete"); !strings.Contains(res.body, `href="/hosts/acme.login.test"`) ||
+		strings.Contains(res.body, "<dialog open") {
+		t.Fatalf("delete while shown:\n%s", res.body)
+	}
+	if res := post(idpPage+"/delete", url.Values{"confirm_idp": {"google"}}); res.status != http.StatusUnprocessableEntity {
+		t.Fatalf("delete while shown: %d\n%s", res.status, res.body)
+	}
+	post(host+"/signin", url.Values{"version": {versionField(t, get(host).body)}})
+	if res := post(idpPage+"/delete", url.Values{"confirm_idp": {"Google"}}); res.status != http.StatusUnprocessableEntity ||
+		!strings.Contains(res.body, "<dialog open") {
+		t.Fatalf("delete with the wrong ID: %d\n%s", res.status, res.body)
+	}
+	if res := post(idpPage+"/delete", url.Values{"confirm_idp": {"google"}}); res.status != http.StatusOK ||
+		!strings.Contains(res.body, "identity provider was deleted") || !strings.Contains(res.body, "no identity providers yet") {
+		t.Fatalf("delete: %d\n%s", res.status, res.body)
 	}
 }
 

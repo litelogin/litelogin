@@ -104,7 +104,7 @@ var (
 	pagesErr  error
 )
 
-var funcs = template.FuncMap{"asset": assetPath}
+var funcs = template.FuncMap{"asset": assetPath, "idpType": idpTypeName}
 
 func loadPages() (map[string]*template.Template, error) {
 	pagesOnce.Do(func() {
@@ -153,7 +153,10 @@ type pageData struct {
 	// PoolPage is a user pool's page, NewPool the form to create one;
 	// User a user's page, NewUser the form to create one.
 	PoolPage *poolView
-	NewPool  *poolForm
+	// IDPPage is an identity provider's page, NewIDP the form to add one.
+	IDPPage *idpView
+	NewIDP  *newIDP
+	NewPool *poolForm
 
 	// OrgEdit is the org page's settings and Danger zone; NewOrg the form
 	// to create an org, whose host is a label under HostDomain.

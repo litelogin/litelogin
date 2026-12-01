@@ -136,6 +136,11 @@ variable "ses_configuration_set_arn" {
   type = string
 }
 
+variable "idp_key_arn" {
+  description = "The KMS key that seals identity providers' secrets. The console may only encrypt with it."
+  type        = string
+}
+
 variable "custom_host_target" {
   description = "Where custom hosts' CNAME records point (the connection group's routing endpoint). Empty: custom hosts aren't supported."
   type        = string
@@ -257,6 +262,18 @@ data "aws_iam_policy_document" "console" {
     }
   }
 
+  # Sealing identity providers' secrets. Only the Auth Lambda can open
+  # them.
+  statement {
+    actions   = ["kms:Encrypt"]
+    resources = [var.idp_key_arn]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:EncryptionContext:purpose"
+      values   = ["idp_secret"]
+    }
+  }
+
   # With SSM's AWS managed key, decrypting needs no KMS permission.
   statement {
     actions   = ["ssm:GetParameter"]
@@ -285,6 +302,7 @@ module "console" {
     LITELOGIN_DEFAULT_HOST_DOMAIN      = var.domain
     LITELOGIN_ORIGIN_SECRET_HASHES     = join(",", var.origin_secret_hashes)
     LITELOGIN_ROUTING_ENDPOINT         = var.custom_host_target
+    LITELOGIN_IDP_KEY_ID               = var.idp_key_arn
     LITELOGIN_EMAIL_FROM               = var.email_from
     LITELOGIN_SES_CONFIGURATION        = var.ses_configuration_set_name
   }, var.reduced_metrics ? { LITELOGIN_METRICS = "reduced" } : {})
