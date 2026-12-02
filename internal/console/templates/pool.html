@@ -98,6 +98,41 @@
 {{end}}
 {{end}}
 
+{{if eq .Tab "idps"}}
+<div class="toolbar">
+  <p>Users of this pool can sign in with these providers, on the login hosts whose Sign-in options show them.</p>
+  {{if eq .Status "active"}}<a class="button" href="/pools/{{.ID}}/new-idp">Add identity provider</a>{{end}}
+</div>
+{{if .IDPs}}
+<table>
+  <thead><tr><th>Name</th><th>ID</th><th>Type</th><th>Status</th></tr></thead>
+  <tbody>
+  {{$id := .ID}}
+  {{range .IDPs}}<tr>
+    <td><a href="/pools/{{$id}}/idps/{{.ID}}">{{.Name}}</a></td><td><code>{{.ID}}</code></td><td>{{idpType .Type}}</td>
+    <td><span class="status status-{{.Status}}">{{.Status}}</span></td>
+  </tr>{{end}}
+  </tbody>
+</table>
+{{else}}
+<p class="empty">The pool has no identity providers yet.</p>
+{{end}}
+{{template "idp-callbacks" .Callbacks}}
+{{end}}
+
+{{end}}
+{{end}}
+
+{{/* The callback URLs to register with a pool's providers. */}}
+{{define "idp-callbacks"}}
+<h2>Callback URLs</h2>
+{{if .}}
+<p>Register these as the redirect (callback) URLs of the app you create at the provider: one for each login host of the pool.</p>
+<ul class="plain">
+  {{range .}}<li><code>{{.}}</code> <button type="button" class="copy link" data-copy="{{.}}">Copy</button></li>{{end}}
+</ul>
+{{else}}
+<p class="empty">No login host serves this pool, so there's nothing to register yet.</p>
 {{end}}
 {{end}}
 

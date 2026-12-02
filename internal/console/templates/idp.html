@@ -1,0 +1,102 @@
+{{define "content"}}
+{{with .IDPPage}}
+<p class="crumbs"><a href="/orgs">Orgs</a> / <a href="/orgs/{{.Org.ID}}">{{.Org.Name}}</a> / <a href="/pools/{{.Pool.ID}}/idps">{{.Pool.Name}}</a></p>
+<h1>{{.Name}} <span class="status status-{{.Status}}">{{.Status}}</span></h1>
+{{end}}
+{{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+{{with .IDPPage}}
+{{$base := printf "/pools/%s/idps/%s" .Pool.ID .ID}}
+<dl class="facts">
+  <dt>ID</dt><dd><code>{{.ID}}</code></dd>
+  <dt>Type</dt><dd>{{idpType .Type}}</dd>
+  <dt>Shown on</dt><dd>{{range $i, $h := .Hosts}}{{if $i}}, {{end}}<a href="/hosts/{{$h}}">{{$h}}</a>{{else}}No login host yet: turn it on in a host's Sign-in options.{{end}}</dd>
+  <dt>Created</dt><dd>{{.CreatedAt}}</dd>
+  {{if .UpdatedAt}}<dt>Updated</dt><dd>{{.UpdatedAt}}</dd>{{end}}
+</dl>
+
+<h2>Callback URLs</h2>
+{{if .CallbackURLs}}
+<p>Register these as the redirect (callback) URLs of the app at the provider.</p>
+<ul class="plain">
+  {{range .CallbackURLs}}<li><code>{{.}}</code> <button type="button" class="copy link" data-copy="{{.}}">Copy</button></li>{{end}}
+</ul>
+{{else}}<p class="empty">No login host serves this pool.</p>{{end}}
+
+<h2>Settings</h2>
+{{with .Changes}}
+<div class="conflict" role="alert">
+  <p>Another admin saved this identity provider while you were editing it. It now has:</p>
+  <ul>{{range .}}<li>{{.Label}}: <code>{{.Now}}</code></li>{{end}}</ul>
+  <p>Your changes are below, unsaved. Save again to replace theirs.</p>
+</div>
+{{end}}
+<form method="post" action="{{$base}}/settings" class="stack">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="version" value="{{.Form.Version}}">
+  {{template "idp-fields" .Form}}
+  <label class="check"><input type="checkbox" name="enabled"{{if .Form.Enabled}} checked{{end}}>
+    Enabled <span class="hint">A disabled provider isn't offered at sign-in, and users can't sign in with it.</span></label>
+  <p><button type="submit" class="button">Save</button></p>
+</form>
+
+<h2>{{if eq .Type "apple"}}Private key{{else}}Client secret{{end}}</h2>
+<p>{{if or .ClientSecretSet .ApplePrivateKeySet}}A secret is set. It's stored encrypted, and can't be shown: only sign-in can use it.{{else}}No secret is set.{{end}} Replace it when you rotate it at the provider.</p>
+<form method="post" action="{{$base}}/secret" class="stack">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="version" value="{{.Form.Version}}">
+  {{if eq .Type "apple"}}
+  <label>New private key <textarea name="apple_private_key" rows="6" autocomplete="off" spellcheck="false" placeholder="-----BEGIN PRIVATE KEY-----" required></textarea>
+    <span class="hint">The contents of the key's .p8 file, from Apple's developer account.</span></label>
+  {{else}}
+  <label>New client secret <input type="password" name="client_secret" autocomplete="off" required maxlength="1024"></label>
+  {{end}}
+  <p><button type="submit" class="button">Replace secret</button></p>
+</form>
+
+<section class="danger-zone">
+  <h2>Delete</h2>
+  <p>Users who signed in with this provider keep their accounts, but can't sign in with it any more. It can't be undone.</p>
+  {{if .Hosts}}
+  <p><button type="button" class="button danger" disabled aria-describedby="idp-in-use">Delete identity provider</button></p>
+  <p class="hint" id="idp-in-use">Login hosts show it at sign-in. Turn it off in their Sign-in options first.</p>
+  {{else}}
+  <p><a class="button danger" href="{{$base}}?confirm=delete">Delete identity provider</a></p>
+  {{end}}
+</section>
+{{if eq .Confirm "delete"}}
+<dialog open class="confirm" aria-labelledby="delete-title">
+  <h2 id="delete-title">Delete {{.Name}}?</h2>
+  <p>Its users can't sign in with it any more. Type its ID, <code>{{.ID}}</code>, to delete it.</p>
+  <form method="post" action="{{$base}}/delete" class="stack">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <label>ID <input name="confirm_idp" autocomplete="off" required></label>
+    <p><button type="submit" class="button danger">Delete identity provider</button> <a href="{{$base}}">Cancel</a></p>
+  </form>
+</dialog>
+{{end}}
+{{end}}
+{{end}}
+
+{{/* The settings of a provider of type .Type. idp_new.html has a copy,
+     since each page parses only its own file: keep them the same. */}}
+{{define "idp-fields"}}
+<label>Name <input name="name" value="{{.Name}}" required maxlength="100"> <span class="hint">Shown on the sign-in button.</span></label>
+{{if eq .Type "oidc"}}<label>Issuer <input name="issuer" type="url" value="{{.Issuer}}" required maxlength="256" placeholder="https://accounts.google.com"></label>{{end}}
+<label>{{if eq .Type "apple"}}Services ID{{else}}Client ID{{end}} <input name="client_id" value="{{.ClientID}}" required maxlength="256"></label>
+{{if eq .Type "apple"}}
+<label>Team ID <input name="apple_team_id" value="{{.AppleTeamID}}" required pattern="[A-Z0-9]{10}" maxlength="10"></label>
+<label>Key ID <input name="apple_key_id" value="{{.AppleKeyID}}" required pattern="[A-Z0-9]{10}" maxlength="10"></label>
+{{end}}
+<label>Scopes <input name="scopes" value="{{.Scopes}}" required> <span class="hint">Separated by spaces.{{if ne .Type "github"}} Must include openid.{{end}}</span></label>
+<label class="check"><input type="checkbox" name="trust_email_verified"{{if .TrustEmailVerified}} checked{{end}}>
+  Trust the provider's verified emails <span class="hint">New users whose email the provider says is verified aren't sent a verification email. Turn on only for providers that verify emails.</span></label>
+{{if ne .Type "github"}}
+<fieldset>
+  <legend>Two-factor sign-in</legend>
+  <p class="hint">A sign-in through the provider counts as two-factor when its token reports one of these. Leave both empty to always ask for LiteLogin's own second factor when the pool requires one.</p>
+  <label>Methods (amr) <input name="mfa_amr" value="{{.MFAAMR}}" placeholder="mfa otp hwk"> <span class="hint">Separated by spaces.</span></label>
+  <label>Levels (acr) <input name="mfa_acr" value="{{.MFAACR}}"> <span class="hint">Separated by spaces.</span></label>
+</fieldset>
+{{end}}
+{{end}}

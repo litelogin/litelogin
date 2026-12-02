@@ -360,6 +360,20 @@ func (s *Service) ListIDPs(ctx context.Context, pr Principal, poolID string) ([]
 	return out, nil
 }
 
+// IDPCallbackURLs returns the redirect URIs to register with a pool's
+// identity providers, one for each of its login hosts: an org needs them
+// to register its app with a provider before adding the provider here.
+func (s *Service) IDPCallbackURLs(ctx context.Context, pr Principal, poolID string) ([]string, error) {
+	pool, err := s.Store.GetPool(ctx, poolID)
+	if err != nil {
+		return nil, err
+	}
+	if err := inOrg(pr, pool.OrgID); err != nil {
+		return nil, err
+	}
+	return s.callbackURLs(ctx, pool.OrgID, poolID)
+}
+
 // idp reads an identity provider in an org pr manages.
 func (s *Service) idp(ctx context.Context, pr Principal, poolID, idpID string) (*store.IDP, error) {
 	p, err := s.Store.GetIDP(ctx, poolID, idpID)

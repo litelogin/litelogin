@@ -17,11 +17,12 @@ import (
 //
 //	/pools/{pool}        Details: settings, and deleting the pool
 //	/pools/{pool}/users  Users, searched by the start of their email
+//	/pools/{pool}/idps   Identity providers (idps.go)
 //
 // and a form to create a user in it, /pools/{pool}/users/new. New pools
 // are made at /orgs/{org}/pools/new.
 
-var poolTabs = []clientTab{{"", "Details"}, {"users", "Users"}}
+var poolTabs = []clientTab{{"", "Details"}, {"users", "Users"}, {"idps", "Identity providers"}}
 
 func validPoolTab(slug string) bool {
 	return slices.ContainsFunc(poolTabs, func(t clientTab) bool { return t.Slug == slug })
@@ -36,6 +37,10 @@ type poolView struct {
 	// Users is the Users tab: the pool's users, optionally only those
 	// whose email starts with Query.
 	Users *usersList
+	// IDPs and Callbacks are the Identity providers tab: the pool's
+	// providers, and the callback URLs to register with them.
+	IDPs      []admin.IDP
+	Callbacks []string
 
 	// The Details tab's settings form, and what another admin changed if
 	// a save crossed theirs.
@@ -177,6 +182,19 @@ func (s *Server) poolPage(w http.ResponseWriter, r *http.Request, v *viewer) {
 				next.Set("q", pv.Users.Query)
 			}
 			pv.Users.NextPage = "/pools/" + pool.ID + "/users?" + next.Encode()
+		}
+	}
+	if tab == "idps" {
+		d.Title = "Identity providers · " + d.Title
+		if r.URL.Query().Get("deleted") == "idp" {
+			d.Notice = "The identity provider was deleted."
+		}
+		if pv.IDPs, err = s.Service.ListIDPs(ctx, p, pool.ID); err == nil {
+			pv.Callbacks, err = s.Service.IDPCallbackURLs(ctx, p, pool.ID)
+		}
+		if err != nil {
+			s.fail(w, r, v, err)
+			return
 		}
 	}
 	s.render(w, r, v, http.StatusOK, "pool", d)

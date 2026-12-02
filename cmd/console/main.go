@@ -54,6 +54,7 @@ const (
 	envCursorKey         = "LITELOGIN_CURSOR_KMS_KEY"           // KMS HMAC key that signs pagination cursors (the Admin API's)
 	envDefaultHostDomain = "LITELOGIN_DEFAULT_HOST_DOMAIN"      // parent domain of default login hosts
 	envOriginHashes      = "LITELOGIN_ORIGIN_SECRET_HASHES"     //nolint:gosec // SHA-256 of the origin secrets, not a secret
+	envIDPKeyID          = "LITELOGIN_IDP_KEY_ID"               // KMS key that seals identity providers' secrets (encrypt only)
 )
 
 const (
@@ -83,7 +84,7 @@ func main() {
 func runLambda(logger *slog.Logger) error {
 	ctx := context.Background()
 	env := map[string]string{}
-	for _, k := range []string{envURL, envIssuer, envClientID, envSecretParameter, envCursorKey, envDefaultHostDomain, envOriginHashes} {
+	for _, k := range []string{envURL, envIssuer, envClientID, envSecretParameter, envCursorKey, envDefaultHostDomain, envOriginHashes, envIDPKeyID} {
 		if env[k] = os.Getenv(k); env[k] == "" {
 			return fmt.Errorf("%s is not set", k)
 		}
@@ -106,9 +107,13 @@ func runLambda(logger *slog.Logger) error {
 	}
 	rec := metrics.NewEMF(os.Stdout, "console")
 	st := store.New(platform.NewDynamoDB(cfg), tables.Config, tables.Session, store.WithMetrics(rec))
+	kmsClient := kms.NewFromConfig(cfg)
 	svc := &admin.Service{
 		Store: st, Hasher: crypto.NewPasswordHasher(crypto.DefaultArgon2Params),
-		Cursor:            &admin.KMSCursors{KMS: kms.NewFromConfig(cfg), KeyID: env[envCursorKey]},
+		Cursor: &admin.KMSCursors{KMS: kmsClient, KeyID: env[envCursorKey]},
+		// Seals identity providers' secrets; only the Auth Lambda can
+		// open them.
+		Secrets:           &secretbox.KMS{Client: kmsClient, KeyID: env[envIDPKeyID]},
 		DefaultHostDomain: domain, Log: logger,
 		// Where custom hosts' CNAMEs point; unset, the console says the
 		// deployment doesn't serve custom domains.

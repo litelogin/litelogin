@@ -1,0 +1,65 @@
+{{define "content"}}
+{{with .NewIDP}}
+<p class="crumbs"><a href="/orgs">Orgs</a> / <a href="/orgs/{{$.Org.ID}}">{{$.Org.Name}}</a> / <a href="/pools/{{.Pool.ID}}/idps">{{.Pool.Name}}</a></p>
+<h1>New identity provider</h1>
+{{end}}
+{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+{{with .NewIDP}}
+{{if not .Form.Type}}
+<p>Choose the kind of provider. You'll need an app registered with it first: its client ID and secret, with the callback URLs below.</p>
+<ul class="choices">
+  {{$pool := .Pool.ID}}
+  {{range .Types}}<li><a class="button" href="/pools/{{$pool}}/new-idp?type={{.Type}}">{{.Name}}</a> <span class="hint">{{.About}}</span></li>{{end}}
+</ul>
+{{else}}
+<p>{{idpType .Form.Type}}. <a href="/pools/{{.Pool.ID}}/new-idp">Choose another kind</a></p>
+<form method="post" action="/pools/{{.Pool.ID}}/idps" class="stack">
+  <input type="hidden" name="csrf" value="{{$.CSRF}}">
+  <input type="hidden" name="type" value="{{.Form.Type}}">
+  <input type="hidden" name="enabled" value="on">
+  <label>ID <input name="id" value="{{.Form.ID}}" required pattern="[a-z0-9]([a-z0-9\-]{0,30}[a-z0-9])?" maxlength="32" placeholder="google">
+    <span class="hint">1 to 32 lowercase letters, digits and hyphens. It's part of the sign-in URLs and can't be changed.</span></label>
+  {{template "idp-fields" .Form}}
+  {{if eq .Form.Type "apple"}}
+  <label>Private key <textarea name="apple_private_key" rows="6" autocomplete="off" spellcheck="false" placeholder="-----BEGIN PRIVATE KEY-----" required></textarea>
+    <span class="hint">The contents of the Sign in with Apple key's .p8 file. It's stored encrypted, and can't be shown again.</span></label>
+  {{else}}
+  <label>Client secret <input type="password" name="client_secret" autocomplete="off" required maxlength="1024">
+    <span class="hint">Stored encrypted, and can't be shown again.</span></label>
+  {{end}}
+  <p><button type="submit" class="button">Add identity provider</button> <a href="/pools/{{.Pool.ID}}/idps">Cancel</a></p>
+</form>
+{{end}}
+
+<h2>Callback URLs</h2>
+{{if .Callbacks}}
+<p>Register these as the redirect (callback) URLs of the app at the provider: one for each login host of the pool.</p>
+<ul class="plain">
+  {{range .Callbacks}}<li><code>{{.}}</code> <button type="button" class="copy link" data-copy="{{.}}">Copy</button></li>{{end}}
+</ul>
+{{else}}<p class="empty">No login host serves this pool yet. Each one that does adds a callback URL to register.</p>{{end}}
+{{end}}
+{{end}}
+
+{{/* The settings of a provider of type .Type: a copy of idp.html's,
+     since each page parses only its own file. Keep them the same. */}}
+{{define "idp-fields"}}
+<label>Name <input name="name" value="{{.Name}}" required maxlength="100"> <span class="hint">Shown on the sign-in button.</span></label>
+{{if eq .Type "oidc"}}<label>Issuer <input name="issuer" type="url" value="{{.Issuer}}" required maxlength="256" placeholder="https://accounts.google.com"></label>{{end}}
+<label>{{if eq .Type "apple"}}Services ID{{else}}Client ID{{end}} <input name="client_id" value="{{.ClientID}}" required maxlength="256"></label>
+{{if eq .Type "apple"}}
+<label>Team ID <input name="apple_team_id" value="{{.AppleTeamID}}" required pattern="[A-Z0-9]{10}" maxlength="10"></label>
+<label>Key ID <input name="apple_key_id" value="{{.AppleKeyID}}" required pattern="[A-Z0-9]{10}" maxlength="10"></label>
+{{end}}
+<label>Scopes <input name="scopes" value="{{.Scopes}}" required> <span class="hint">Separated by spaces.{{if ne .Type "github"}} Must include openid.{{end}}</span></label>
+<label class="check"><input type="checkbox" name="trust_email_verified"{{if .TrustEmailVerified}} checked{{end}}>
+  Trust the provider's verified emails <span class="hint">New users whose email the provider says is verified aren't sent a verification email. Turn on only for providers that verify emails.</span></label>
+{{if ne .Type "github"}}
+<fieldset>
+  <legend>Two-factor sign-in</legend>
+  <p class="hint">A sign-in through the provider counts as two-factor when its token reports one of these. Leave both empty to always ask for LiteLogin's own second factor when the pool requires one.</p>
+  <label>Methods (amr) <input name="mfa_amr" value="{{.MFAAMR}}" placeholder="mfa otp hwk"> <span class="hint">Separated by spaces.</span></label>
+  <label>Levels (acr) <input name="mfa_acr" value="{{.MFAACR}}"> <span class="hint">Separated by spaces.</span></label>
+</fieldset>
+{{end}}
+{{end}}
