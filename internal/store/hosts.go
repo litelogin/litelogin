@@ -13,12 +13,12 @@ import (
 
 // HostSettings are a login host's settings: they apply to every client on
 // the host, and to its pages when no sign-in request is in progress.
+//
+// Who can register and whether passkeys are on are the pool's settings,
+// not the host's (Pool).
 type HostSettings struct {
-	RegistrationEnabled bool `dynamodbav:"registration_enabled"`
-	// PasskeysEnabled lets users add passkeys and sign in with them.
-	PasskeysEnabled bool  `dynamodbav:"passkeys_enabled"`
-	SessionTTL      int64 `dynamodbav:"session_ttl"`
-	SessionIdleTTL  int64 `dynamodbav:"session_idle_ttl"`
+	SessionTTL     int64 `dynamodbav:"session_ttl"`
+	SessionIdleTTL int64 `dynamodbav:"session_idle_ttl"`
 	// IDPs are the IDs of the pool's identity providers the host's sign-in
 	// page shows, in order.
 	IDPs []string `dynamodbav:"idps,omitempty"`
@@ -210,24 +210,23 @@ func (s *Store) UpdateHostSettings(ctx context.Context, h *LoginHost) error {
 	if err != nil {
 		return err
 	}
-	// Hosts no longer have a theme: saving a host removes one stored
-	// before themes were taken out.
-	set := "SET #registration_enabled = :reg, #passkeys_enabled = :passkeys, " +
-		"#session_ttl = :ttl, #session_idle_ttl = :idle, #updated_at = :now, #version = #version + :one"
+	// Hosts no longer have a theme, and registration and passkeys moved
+	// to the pool: saving a host removes any stored before.
+	const legacy = "#theme, #registration_enabled, #passkeys_enabled"
+	set := "SET #session_ttl = :ttl, #session_idle_ttl = :idle, #updated_at = :now, #version = #version + :one"
 	nm := names("theme", "registration_enabled", "passkeys_enabled", "session_ttl", "session_idle_ttl", "updated_at", "version", "idps", "pool_id")
 	vals := map[string]types.AttributeValue{
-		":reg": avB(h.RegistrationEnabled), ":passkeys": avB(h.PasskeysEnabled),
 		":ttl": avN(h.SessionTTL), ":idle": avN(h.SessionIdleTTL), ":now": avN(s.unix()), ":one": avN(1),
 		":expected": avN(h.Version), ":pool": avS(old.PoolID),
 	}
-	upd := set + " REMOVE #theme, #idps"
+	upd := set + " REMOVE " + legacy + ", #idps"
 	if len(h.IDPs) > 0 {
 		idps, err := attributevalue.Marshal(h.IDPs)
 		if err != nil {
 			return err
 		}
 		vals[":idps"] = idps
-		upd = set + ", #idps = :idps REMOVE #theme"
+		upd = set + ", #idps = :idps REMOVE " + legacy
 	}
 	err = s.transact(ctx, append([]types.TransactWriteItem{
 		update(s.config, key(pfxLoginHost+old.Host, skDetails), upd, "#version = :expected AND #pool_id = :pool", nm, vals),

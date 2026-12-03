@@ -1,6 +1,6 @@
 {{define "content"}}
 {{with .HostPage}}
-<p class="crumbs"><a href="/orgs">Orgs</a> / <a href="/orgs/{{.Org.ID}}">{{.Org.Name}}</a> / Login hosts</p>
+<p class="crumbs"><a href="/orgs">Orgs</a> / <a href="/orgs/{{.Org.ID}}">{{.Org.Name}}</a> / <a href="/orgs/{{.Org.ID}}/hosts">Login hosts</a></p>
 <h1>{{.Host.Host}} <span class="status status-{{.Status}}">{{.Status}}</span></h1>
 <nav class="tabs" aria-label="Login host">
   {{$host := .Host.Host}}{{$tab := .Tab}}
@@ -23,17 +23,10 @@
 {{end}}
 
 {{if eq .Tab ""}}
-<p>These apply to every application on the host. Its users are the <a href="/pools/{{.Pool.ID}}">{{.Pool.Name}}</a> pool's.</p>
+<p>These apply to every application on the host. Its users are the <a href="/pools/{{.Pool.ID}}">{{.Pool.Name}}</a> pool's, and the pool sets who can register, passkeys and two-factor sign-in.</p>
 <form method="post" action="/hosts/{{$name}}/signin" class="stack">
   <input type="hidden" name="csrf" value="{{$csrf}}">
   <input type="hidden" name="version" value="{{.Form.Version}}">
-  <fieldset>
-    <legend>Accounts</legend>
-    <label class="check"><input type="checkbox" name="registration"{{if .Form.Registration}} checked{{end}}>
-      Anyone can register <span class="hint">Off: users are created by admins or invited.</span></label>
-    <label class="check"><input type="checkbox" name="passkeys"{{if .Form.Passkeys}} checked{{end}}>
-      Passkeys <span class="hint">Users can add passkeys and sign in with them.</span></label>
-  </fieldset>
   <fieldset>
     <legend>Identity providers</legend>
     {{range .IDPs}}
@@ -171,7 +164,7 @@
 {{else}}<div id="host-status"></div>{{end}}
 {{else}}
 <div id="host-status" class="notice" role="status">
-  <p>The login host was removed.{{with $.Org}} <a href="/orgs/{{.ID}}">Back to {{.Name}}</a>{{end}}</p>
+  <p>The login host was removed.{{with $.Org}} <a href="/orgs/{{.ID}}/hosts">Back to {{.Name}}</a>{{end}}</p>
 </div>
 {{end}}
 {{end}}

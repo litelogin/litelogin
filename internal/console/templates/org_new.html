@@ -11,11 +11,12 @@
   <label>Login host <span class="hint">The default login host is <code>label.{{$.HostDomain}}</code>. Leave the label empty to make it from the name. It can't be changed later.</span>
     <input name="host_label" value="{{.HostLabel}}" maxlength="63" autocomplete="off" placeholder="acme"></label>
   <fieldset>
-    <legend>Sign-in on the login host</legend>
+    <legend>Default user pool</legend>
+    <p class="hint">These can be changed later on the pool.</p>
     <label class="check"><input type="checkbox" name="registration"{{if .Registration}} checked{{end}}>
-      Anyone can register <span class="hint">Off: users are created by admins or invited.</span></label>
+      Anyone can register <span class="hint">People create their own accounts, on the sign-in page or by signing in with an identity provider. Off: only admins add users, and can invite them by email.</span></label>
     <label class="check"><input type="checkbox" name="passkeys"{{if .Passkeys}} checked{{end}}>
-      Passkeys</label>
+      Passkeys <span class="hint">Users can add passkeys on their account page and sign in with them. A passkey works only on the login host where it was added.</span></label>
   </fieldset>
   <p><button type="submit" class="button">Create org</button> <a href="/orgs">Cancel</a></p>
 </form>

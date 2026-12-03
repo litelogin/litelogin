@@ -353,7 +353,7 @@ func (s *Server) federatedSignUp(w http.ResponseWriter, r *http.Request, t *tena
 			Title: "Sign in", Error: fmt.Sprintf(msgNoLinkedAccount, p.Name), Authz: authz, Script: pageScript(t),
 		})
 	}
-	if !t.Login.RegistrationEnabled {
+	if !t.Pool.RegistrationEnabled {
 		noAccount("no_account")
 		return nil
 	}

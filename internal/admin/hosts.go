@@ -23,20 +23,18 @@ const (
 
 // Host is the API representation of a login host.
 type Host struct {
-	Host                string   `json:"host"`
-	OrgID               string   `json:"org_id"`
-	UserPoolID          string   `json:"user_pool_id"`
-	Type                string   `json:"type"`
-	Status              string   `json:"status"`
-	Issuer              string   `json:"issuer"`
-	RegistrationEnabled bool     `json:"registration_enabled"`
-	PasskeysEnabled     bool     `json:"passkeys_enabled"`
-	IDPs                []string `json:"idps"`
-	SessionTTL          int64    `json:"session_ttl"`
-	SessionIdleTTL      int64    `json:"session_idle_ttl"`
-	CreatedAt           string   `json:"created_at"`
-	UpdatedAt           string   `json:"updated_at"`
-	Version             int64    `json:"version"`
+	Host           string   `json:"host"`
+	OrgID          string   `json:"org_id"`
+	UserPoolID     string   `json:"user_pool_id"`
+	Type           string   `json:"type"`
+	Status         string   `json:"status"`
+	Issuer         string   `json:"issuer"`
+	IDPs           []string `json:"idps"`
+	SessionTTL     int64    `json:"session_ttl"`
+	SessionIdleTTL int64    `json:"session_idle_ttl"`
+	CreatedAt      string   `json:"created_at"`
+	UpdatedAt      string   `json:"updated_at"`
+	Version        int64    `json:"version"`
 
 	// CNAMETarget is where a custom host's DNS must point: the customer
 	// creates a CNAME record from the host to it.
@@ -55,7 +53,7 @@ func (s *Service) hostJSON(h *store.LoginHost) Host {
 		idps = []string{}
 	}
 	return Host{Host: h.Host, IDPs: idps, OrgID: h.OrgID, UserPoolID: h.PoolID, Type: h.Type, Status: h.Status, Issuer: "https://" + h.Host,
-		RegistrationEnabled: h.RegistrationEnabled, PasskeysEnabled: h.PasskeysEnabled, SessionTTL: h.SessionTTL, SessionIdleTTL: h.SessionIdleTTL,
+		SessionTTL: h.SessionTTL, SessionIdleTTL: h.SessionIdleTTL,
 		CreatedAt: timestamp(h.CreatedAt), UpdatedAt: timestamp(h.UpdatedAt), Version: h.Version,
 		WorkAttempts: h.WorkAttempts, WorkUpdatedAt: timestamp(h.WorkUpdatedAt), WorkLastError: h.WorkLastError,
 		CNAMETarget: s.customHostTarget(h)}
@@ -70,10 +68,8 @@ func (s *Service) customHostTarget(h *store.LoginHost) string {
 
 // HostSettingsInput holds a login host's settings in create and update
 // requests. Omitted fields keep their current value (update) or default
-// (create).
+// (create). Registration and passkeys are the pool's (PoolInput).
 type HostSettingsInput struct {
-	RegistrationEnabled *bool `json:"registration_enabled"`
-	PasskeysEnabled     *bool `json:"passkeys_enabled"`
 	// IDPs are the pool's identity providers the sign-in page shows, in
 	// order.
 	IDPs           *[]string `json:"idps"`
@@ -82,19 +78,13 @@ type HostSettingsInput struct {
 }
 
 func defaultHostSettings() store.HostSettings {
-	return store.HostSettings{RegistrationEnabled: true, SessionTTL: defaultSessionTTL, SessionIdleTTL: defaultSessionIdleTTL}
+	return store.HostSettings{SessionTTL: defaultSessionTTL, SessionIdleTTL: defaultSessionIdleTTL}
 }
 
 // apply copies the fields set in in onto h and validates the result.
 func (in *HostSettingsInput) apply(h *store.HostSettings) error {
 	if in == nil {
 		return validateHostSettings(h)
-	}
-	if in.RegistrationEnabled != nil {
-		h.RegistrationEnabled = *in.RegistrationEnabled
-	}
-	if in.PasskeysEnabled != nil {
-		h.PasskeysEnabled = *in.PasskeysEnabled
 	}
 	if in.IDPs != nil {
 		if err := validHostIDPs(*in.IDPs); err != nil {

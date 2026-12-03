@@ -74,9 +74,11 @@ type OrgInput struct {
 	// Create only. HostLabel names the org's default login host:
 	// {label}.{default host domain}. It defaults to the org name in
 	// lowercase, with other characters replaced by hyphens. HostSettings
-	// are the default host's settings.
+	// are the default host's settings, and PoolSettings the default
+	// pool's (its name defaults to Default).
 	HostLabel    *string            `json:"host_label"`
 	HostSettings *HostSettingsInput `json:"host_settings"`
+	PoolSettings *PoolInput         `json:"pool_settings"`
 }
 
 // CreateOrg creates an org with its default user pool and default login
@@ -108,7 +110,18 @@ func (s *Service) CreateOrg(ctx context.Context, p Principal, in OrgInput) (*Org
 	if err := in.HostSettings.apply(&host.HostSettings); err != nil {
 		return nil, err
 	}
-	pool := &store.Pool{ID: crypto.NewID(), Name: "Default"}
+	pi := PoolInput{}
+	if in.PoolSettings != nil {
+		pi = *in.PoolSettings
+	}
+	if pi.Name == nil {
+		name := "Default"
+		pi.Name = &name
+	}
+	pool, err := newPool(org.ID, pi)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.Store.CreateOrgWithHost(ctx, org, pool, host); err != nil {
 		if errors.Is(err, store.ErrHostTaken) {
 			return nil, errConflict("host_taken", "the default host "+host.Host+" is taken: choose another host_label")
@@ -261,6 +274,8 @@ type Pool struct {
 	Description          string `json:"description"`
 	Status               string `json:"status"`
 	RequireEmailVerified bool   `json:"require_email_verified"`
+	RegistrationEnabled  bool   `json:"registration_enabled"`
+	PasskeysEnabled      bool   `json:"passkeys_enabled"`
 	MFARequired          bool   `json:"mfa_required"`
 	CreatedAt            string `json:"created_at"`
 	UpdatedAt            string `json:"updated_at"`
@@ -269,7 +284,8 @@ type Pool struct {
 
 func poolJSON(p *store.Pool) Pool {
 	return Pool{ID: p.ID, OrgID: p.OrgID, Name: p.Name, Description: p.Description, Status: p.Status,
-		RequireEmailVerified: p.RequireEmailVerified, MFARequired: p.MFARequired, CreatedAt: timestamp(p.CreatedAt),
+		RequireEmailVerified: p.RequireEmailVerified, RegistrationEnabled: p.RegistrationEnabled, PasskeysEnabled: p.PasskeysEnabled,
+		MFARequired: p.MFARequired, CreatedAt: timestamp(p.CreatedAt),
 		UpdatedAt: timestamp(p.UpdatedAt), Version: p.Version}
 }
 
@@ -278,10 +294,36 @@ type PoolInput struct {
 	Name                 *string `json:"name"`
 	Description          *string `json:"description"`
 	RequireEmailVerified *bool   `json:"require_email_verified"`
+	// RegistrationEnabled: anyone can create an account, on the sign-in
+	// pages of the pool's login hosts or with one of its identity
+	// providers. Otherwise only admins add users. Default true.
+	RegistrationEnabled *bool `json:"registration_enabled"`
+	// PasskeysEnabled: users can add passkeys and sign in with them.
+	// Default false.
+	PasskeysEnabled *bool `json:"passkeys_enabled"`
 	// MFARequired: every user signs in with a passkey, or a password and
 	// an authenticator app; users without either set one up at their
 	// next sign-in.
 	MFARequired *bool `json:"mfa_required"`
+}
+
+// newPool returns a new pool of an org, with in's settings or their
+// defaults.
+func newPool(orgID string, in PoolInput) (*store.Pool, error) {
+	registration := true
+	if in.RegistrationEnabled != nil {
+		registration = *in.RegistrationEnabled
+	}
+	pool := &store.Pool{ID: crypto.NewID(), OrgID: orgID, RequireEmailVerified: deref(in.RequireEmailVerified),
+		RegistrationEnabled: registration, PasskeysEnabled: deref(in.PasskeysEnabled), MFARequired: deref(in.MFARequired)}
+	var err error
+	if pool.Name, err = validName(deref(in.Name)); err != nil {
+		return nil, err
+	}
+	if pool.Description, err = validDescription(deref(in.Description)); err != nil {
+		return nil, err
+	}
+	return pool, nil
 }
 
 // CreatePool creates a user pool in an org.
@@ -289,12 +331,8 @@ func (s *Service) CreatePool(ctx context.Context, p Principal, orgID string, in 
 	if err := inOrg(p, orgID); err != nil {
 		return nil, err
 	}
-	pool := &store.Pool{ID: crypto.NewID(), OrgID: orgID, RequireEmailVerified: deref(in.RequireEmailVerified), MFARequired: deref(in.MFARequired)}
-	var err error
-	if pool.Name, err = validName(deref(in.Name)); err != nil {
-		return nil, err
-	}
-	if pool.Description, err = validDescription(deref(in.Description)); err != nil {
+	pool, err := newPool(orgID, in)
+	if err != nil {
 		return nil, err
 	}
 	if err := s.Store.CreatePool(ctx, pool); err != nil {
@@ -361,6 +399,12 @@ func (s *Service) UpdatePool(ctx context.Context, p Principal, id string, versio
 	}
 	if in.MFARequired != nil {
 		pool.MFARequired = *in.MFARequired
+	}
+	if in.RegistrationEnabled != nil {
+		pool.RegistrationEnabled = *in.RegistrationEnabled
+	}
+	if in.PasskeysEnabled != nil {
+		pool.PasskeysEnabled = *in.PasskeysEnabled
 	}
 	pool.Version = version
 	if err := s.Store.UpdatePool(ctx, pool); err != nil {

@@ -38,7 +38,7 @@ func TestHostPagesRender(t *testing.T) {
 	pool := &admin.Pool{ID: "pool-1", Name: "Customers"}
 	host := func(status, kind string) *admin.Host {
 		return &admin.Host{Host: "login.acme.example", OrgID: "org-1", UserPoolID: "pool-1", Type: kind, Status: status,
-			Issuer: "https://login.acme.example", CNAMETarget: "routing.cf.test", PasskeysEnabled: true,
+			Issuer: "https://login.acme.example", CNAMETarget: "routing.cf.test",
 			SessionTTL: 3600, SessionIdleTTL: 600, Version: 9, WorkLastError: "DNS doesn't resolve yet"}
 	}
 	view := func(h *admin.Host, tab string) *hostView {
@@ -52,7 +52,7 @@ func TestHostPagesRender(t *testing.T) {
 		want []string
 	}{
 		{"sign-in", view(host("verified", "custom"), ""), []string{`action="/hosts/login.acme.example/signin"`, `name="version" value="9"`,
-			`name="passkeys" checked`, `name="idp" value="g" checked`, `href="/pools/pool-1"`}},
+			`name="idp" value="g" checked`, `href="/pools/pool-1"`}},
 		{"sessions", view(host("verified", "custom"), "sessions"), []string{`name="session_ttl" value="3600"`, `name="session_idle_ttl" value="600"`}},
 		{"apps", view(host("verified", "custom"), "apps"), []string{`href="/apps/client-1"`, `action="/hosts/login.acme.example/apps/remove"`, `<option value="client-2">Admin`}},
 		{"endpoints", view(host("verified", "custom"), "endpoints"), []string{"<td>CNAME</td>", "routing.cf.test", "https://login.acme.example/.well-known/openid-configuration"}},
@@ -86,7 +86,7 @@ func TestHostPagesRender(t *testing.T) {
 	// Polled: the outcome once the work is done, without polling.
 	verified := render("host", "host-status", pageData{HostPage: &hostView{Host: host("verified", "custom"), Polled: true}})
 	gone := render("host", "host-status", pageData{Org: org})
-	if !strings.Contains(verified, "is verified") || !strings.Contains(gone, "was removed") || !strings.Contains(gone, `href="/orgs/org-1"`) ||
+	if !strings.Contains(verified, "is verified") || !strings.Contains(gone, "was removed") || !strings.Contains(gone, `href="/orgs/org-1/hosts"`) ||
 		strings.Contains(verified+gone, "hx-trigger") {
 		t.Errorf("finished statuses:\n%s\n%s", verified, gone)
 	}

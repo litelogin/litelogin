@@ -297,18 +297,21 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request, v *viewer) {
 // sent.
 type poolForm struct {
 	Name, Description                 string
+	Registration, Passkeys            bool
 	RequireEmailVerified, MFARequired bool
 	Version                           int64
 }
 
 func formFromPool(p *admin.Pool) poolForm {
-	return poolForm{Name: p.Name, Description: p.Description, RequireEmailVerified: p.RequireEmailVerified,
-		MFARequired: p.MFARequired, Version: p.Version}
+	return poolForm{Name: p.Name, Description: p.Description, Registration: p.RegistrationEnabled, Passkeys: p.PasskeysEnabled,
+		RequireEmailVerified: p.RequireEmailVerified, MFARequired: p.MFARequired, Version: p.Version}
 }
 
 func readPoolForm(r *http.Request) poolForm {
 	f := poolForm{
 		Name: strings.TrimSpace(r.PostFormValue("name")), Description: strings.TrimSpace(r.PostFormValue("description")),
+		Registration:         r.PostFormValue("registration") == "on",
+		Passkeys:             r.PostFormValue("passkeys") == "on",
 		RequireEmailVerified: r.PostFormValue("require_email_verified") == "on",
 		MFARequired:          r.PostFormValue("mfa_required") == "on",
 	}
@@ -317,7 +320,8 @@ func readPoolForm(r *http.Request) poolForm {
 }
 
 func (f *poolForm) input() admin.PoolInput {
-	return admin.PoolInput{Name: &f.Name, Description: &f.Description, RequireEmailVerified: &f.RequireEmailVerified, MFARequired: &f.MFARequired}
+	return admin.PoolInput{Name: &f.Name, Description: &f.Description, RegistrationEnabled: &f.Registration, PasskeysEnabled: &f.Passkeys,
+		RequireEmailVerified: &f.RequireEmailVerified, MFARequired: &f.MFARequired}
 }
 
 // poolChanges lists the settings where the saved pool differs from what
@@ -329,10 +333,18 @@ func poolChanges(sent, saved poolForm) []fieldChange {
 		}
 		return "not required"
 	}
+	on := func(b bool) string {
+		if b {
+			return "on"
+		}
+		return "off"
+	}
 	var out []fieldChange
 	for _, f := range []struct{ label, a, b string }{
 		{"Name", sent.Name, saved.Name},
 		{"Description", sent.Description, saved.Description},
+		{"Anyone can register", on(sent.Registration), on(saved.Registration)},
+		{"Passkeys", on(sent.Passkeys), on(saved.Passkeys)},
 		{"Verified email", yes(sent.RequireEmailVerified), yes(saved.RequireEmailVerified)},
 		{"Two-factor sign-in", yes(sent.MFARequired), yes(saved.MFARequired)},
 	} {
@@ -452,20 +464,14 @@ func (s *Server) newPoolPage(w http.ResponseWriter, r *http.Request, v *viewer) 
 		s.fail(w, r, v, err)
 		return
 	}
-	s.render(w, r, v, http.StatusOK, "pool_new", pageData{Title: "New user pool · " + org.Name, Org: org, NewPool: &poolForm{}})
+	s.render(w, r, v, http.StatusOK, "pool_new", pageData{Title: "New user pool · " + org.Name, Org: org, NewPool: &poolForm{Registration: true}})
 }
 
 // createPool creates a user pool, and shows it.
 func (s *Server) createPool(w http.ResponseWriter, r *http.Request, v *viewer) {
 	ctx, p, orgID := r.Context(), v.principal(), r.PathValue("org")
-	f := poolForm{
-		Name: strings.TrimSpace(r.PostFormValue("name")), Description: strings.TrimSpace(r.PostFormValue("description")),
-		RequireEmailVerified: r.PostFormValue("require_email_verified") == "on",
-		MFARequired:          r.PostFormValue("mfa_required") == "on",
-	}
-	pool, err := s.Service.CreatePool(ctx, p, orgID, admin.PoolInput{
-		Name: &f.Name, Description: &f.Description, RequireEmailVerified: &f.RequireEmailVerified, MFARequired: &f.MFARequired,
-	})
+	f := readPoolForm(r)
+	pool, err := s.Service.CreatePool(ctx, p, orgID, f.input())
 	if err != nil {
 		ae := admin.AsError(err)
 		if ae.Status >= 500 || ae.Status == http.StatusNotFound {

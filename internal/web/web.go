@@ -454,7 +454,7 @@ type pageData struct {
 	Nonce        string
 	Registration bool
 	MinPassword  int
-	// PasskeysEnabled: the host allows passkeys.
+	// PasskeysEnabled: the pool allows passkeys.
 	PasskeysEnabled bool
 	// IDPs are the identity providers to sign in with, on the sign-in
 	// and registration pages.
@@ -490,8 +490,8 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, t *tenant, statu
 	d.Nonce = crypto.NewToken()
 	d.MinPassword = MinPasswordLength
 	if t != nil {
-		d.Brand, d.Registration = t.Brand, t.Login.RegistrationEnabled
-		d.PasskeysEnabled = t.Login.PasskeysEnabled
+		d.Brand, d.Registration = t.Brand, t.Pool.RegistrationEnabled
+		d.PasskeysEnabled = t.Pool.PasskeysEnabled
 		d.CSRF = s.ensureCSRF(w, r)
 		if name == "login" || name == "register" {
 			d.IDPs = s.idpButtons(r.Context(), t, d.Authz)

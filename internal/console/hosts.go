@@ -68,14 +68,13 @@ type idpChoice struct {
 // hostForm is a host's settings as the forms show and send them.
 // Lifetimes are text, so what an admin typed comes back as typed.
 type hostForm struct {
-	Registration, Passkeys     bool
 	IDPs                       []string
 	SessionTTL, SessionIdleTTL string
 	Version                    int64
 }
 
 func formFromHost(h *admin.Host) hostForm {
-	return hostForm{Registration: h.RegistrationEnabled, Passkeys: h.PasskeysEnabled, IDPs: h.IDPs,
+	return hostForm{IDPs: h.IDPs,
 		SessionTTL: strconv.FormatInt(h.SessionTTL, 10), SessionIdleTTL: strconv.FormatInt(h.SessionIdleTTL, 10),
 		Version: h.Version}
 }
@@ -220,13 +219,11 @@ func (s *Server) saveHost(tab string) func(http.ResponseWriter, *http.Request, *
 		var in admin.HostSettingsInput
 		msg := ""
 		if tab == "" {
-			f.Registration = r.PostFormValue("registration") == "on"
-			f.Passkeys = r.PostFormValue("passkeys") == "on"
 			f.IDPs = r.PostForm["idp"]
 			if f.IDPs == nil {
 				f.IDPs = []string{}
 			}
-			in.RegistrationEnabled, in.PasskeysEnabled, in.IDPs = &f.Registration, &f.Passkeys, &f.IDPs
+			in.IDPs = &f.IDPs
 		} else {
 			f.SessionTTL = strings.TrimSpace(r.PostFormValue("session_ttl"))
 			f.SessionIdleTTL = strings.TrimSpace(r.PostFormValue("session_idle_ttl"))
@@ -244,7 +241,7 @@ func (s *Server) saveHost(tab string) func(http.ResponseWriter, *http.Request, *
 			saved := hv.Form
 			merged := saved
 			if tab == "" {
-				merged.Registration, merged.Passkeys, merged.IDPs = f.Registration, f.Passkeys, f.IDPs
+				merged.IDPs = f.IDPs
 				for i := range hv.IDPs {
 					hv.IDPs[i].On = slices.Contains(f.IDPs, hv.IDPs[i].ID)
 				}
@@ -279,17 +276,9 @@ func (s *Server) saveHost(tab string) func(http.ResponseWriter, *http.Request, *
 // hostChanges lists the settings of a tab where the saved host differs
 // from what the admin sent.
 func hostChanges(tab string, sent, saved hostForm) []fieldChange {
-	yes := func(b bool) string {
-		if b {
-			return "on"
-		}
-		return "off"
-	}
 	var fields []struct{ label, a, b string }
 	if tab == "" {
 		fields = []struct{ label, a, b string }{
-			{"Registration", yes(sent.Registration), yes(saved.Registration)},
-			{"Passkeys", yes(sent.Passkeys), yes(saved.Passkeys)},
 			{"Identity providers", strings.Join(sent.IDPs, ", "), strings.Join(saved.IDPs, ", ")},
 		}
 	} else {

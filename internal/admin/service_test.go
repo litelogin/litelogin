@@ -233,7 +233,7 @@ func tenantOps(s *Service, st *store.Store, tn *tenant) []op {
 		}},
 		{"GetHost", func(ctx context.Context, p Principal) error { return ignore(s.GetHost(ctx, p, tn.host)) }},
 		{"UpdateHost", func(ctx context.Context, p Principal) error {
-			return ignore(s.UpdateHost(ctx, p, tn.host, hostVersion(ctx), HostSettingsInput{PasskeysEnabled: &yes}))
+			return ignore(s.UpdateHost(ctx, p, tn.host, hostVersion(ctx), HostSettingsInput{SessionIdleTTL: ptr(int64(3600))}))
 		}},
 		{"ListHostClients", func(ctx context.Context, p Principal) error { return ignore(s.ListHostClients(ctx, p, tn.host)) }},
 		{"AddHostClient", func(ctx context.Context, p Principal) error {
@@ -413,3 +413,32 @@ func TestPrincipalManages(t *testing.T) {
 func ptr[T any](v T) *T { return &v }
 
 func ignoreValue(_ any, err error) error { return err }
+
+// A pool's registration and passkeys settings default to on and off, and
+// change like its other settings.
+func TestPoolAccessSettings(t *testing.T) {
+	s, st := newStoreService(t)
+	ctx := context.Background()
+	tn := newTenant(t, s, st, "poolaccess")
+	def, err := s.GetPool(ctx, operator, tn.pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !def.RegistrationEnabled || def.PasskeysEnabled {
+		t.Fatalf("default pool = %+v, want registration on, passkeys off", def)
+	}
+	p, err := s.CreatePool(ctx, operator, tn.org, PoolInput{Name: ptr("Staff"), RegistrationEnabled: ptr(false), PasskeysEnabled: ptr(true)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.RegistrationEnabled || !p.PasskeysEnabled {
+		t.Fatalf("created pool = %+v", p)
+	}
+	p, err = s.UpdatePool(ctx, operator, p.ID, p.Version, PoolInput{RegistrationEnabled: ptr(true)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.RegistrationEnabled || !p.PasskeysEnabled || p.Name != "Staff" {
+		t.Fatalf("updated pool = %+v", p)
+	}
+}

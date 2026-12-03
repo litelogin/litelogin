@@ -168,6 +168,9 @@ type pageData struct {
 	Keys   *keysPage
 	Admins *adminsPage
 
+	// OrgTab is the org page's tab, of OrgTabs.
+	OrgTab     string
+	OrgTabs    []orgTab
 	OrgEdit    *orgEdit
 	NewOrg     *orgForm
 	HostDomain string

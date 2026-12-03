@@ -94,7 +94,7 @@ flowchart LR
 
 ### Login hosts and TLS
 
-- **Hosts belong to orgs.** Every org has a default host, `{label}.login.example.com`, created with it; it can add custom hosts. A host serves one user pool, and the org's clients on that pool can be put on it. A host is the sign-on boundary: its sessions, sign-up setting and session lifetimes are shared by every client on it, while each client keeps its own redirect URIs, scopes, grants, PKCE setting, token lifetimes and credentials (Datamodel.md, Decision 8). Pages, emails, passkeys and authenticator apps show the org's name; hosts have no theme yet.
+- **Hosts belong to orgs.** Every org has a default host, `{label}.login.example.com`, created with it; it can add custom hosts. A host serves one user pool, and the org's clients on that pool can be put on it. A host is the sign-on boundary: its sessions, session lifetimes and choice of identity providers are shared by every client on it, while each client keeps its own redirect URIs, scopes, grants, PKCE setting, token lifetimes and credentials (Datamodel.md, Decision 8). Who can register and whether passkeys are on are the pool's, the same on each of its hosts (Decision 10). Pages, emails, passkeys and authenticator apps show the org's name; hosts have no theme yet.
 - **Default hosts** (`*.login.example.com`) are served by one CloudFront distribution with a wildcard ACM certificate.
 - **Custom hosts** (e.g. `login.acme.com`) need a certificate each. Use CloudFront's multi-tenant distributions (CloudFront SaaS Manager): each custom host becomes a distribution tenant with its own managed certificate. The customer adds one CNAME, to the routing endpoint of the connection group that serves the tenants. The certificate is validated over HTTP through that CNAME (CloudFront serves the validation token), so certificate validation doubles as the domain-ownership check. The multi-tenant distribution serves requests just as the default hosts' distribution does: same origin, origin secret, policies, host function and WAF. Custom hosts are optional: a deployment can leave out the multi-tenant distribution (`custom_hosts = false`, as Lean does), and then the Admin API refuses to add them.
 - **When a custom host is verified:** the host becomes `verified` only when both checks pass: the certificate has been issued, and the CNAME resolves to LiteLogin. A valid certificate alone doesn't prove that traffic will route correctly.
@@ -136,7 +136,7 @@ All of these are served by the Auth Lambda on every login host.
 | `/.well-known/jwks.json` | GET, OPTIONS | Public signing keys |
 | `/authorize` | GET | Start authorization; reuse the session or show login |
 | `/login` | GET, POST | Login form |
-| `/register` | GET, POST | Registration form (if the host's `registration_enabled`) |
+| `/register` | GET, POST | Registration form (if the pool's `registration_enabled`) |
 | `/verify-email` | GET | Confirm an email verification link |
 | `/password/forgot` | GET, POST | Request a password reset |
 | `/password/reset` | GET, POST | Complete a password reset |
@@ -144,7 +144,7 @@ All of these are served by the Auth Lambda on every login host.
 | `/userinfo` | GET, POST, OPTIONS | User claims for an access token |
 | `/logout` | GET, POST | RP-initiated logout |
 | `/account/*` | GET, POST | Signed-in user: change password, change email (confirmed by a link to the new address), list sessions, sign one out, sign out everywhere; list, rename and remove passkeys |
-| `/passkey/login/options`, `/passkey/login` | POST | Sign in with a passkey (if the host's `passkeys_enabled`) |
+| `/passkey/login/options`, `/passkey/login` | POST | Sign in with a passkey (if the pool's `passkeys_enabled`) |
 | `/passkey/register/options`, `/passkey/register` | POST | Signed-in user: add a passkey |
 | `/federation/start?idp=…` | GET | Start signing in through one of the host's identity providers: redirect to the provider |
 | `/federation/callback` | GET | Return from the provider: exchange the code, then sign the user in or up |
@@ -158,7 +158,7 @@ The admin API is served separately by the Admin Lambda (see [Admin API](#admin-a
 
 ### Passkeys
 
-Passkeys (WebAuthn) are an extra way to sign in; users keep their passwords. A host turns them on with `passkeys_enabled`. Ceremonies are verified by `github.com/go-webauthn/webauthn`.
+Passkeys (WebAuthn) are an extra way to sign in; users keep their passwords. A pool turns them on with `passkeys_enabled`. Ceremonies are verified by `github.com/go-webauthn/webauthn`.
 
 - **Relying party:** the login host itself, e.g. `login.acme.com`. A passkey works only on the host it was made on, so one made on an org's default host doesn't work on its custom domain. Sharing a parent domain would let one org's pages ask for passkeys made on another's.
 - **Options:** discoverable credentials (resident keys) are required, so sign-in needs no email first. User verification is required, so the device's biometric or PIN makes a passkey sign-in two factors in one step. Attestation isn't requested.
@@ -200,7 +200,7 @@ Social sign-in lets users sign in and register with an identity provider: any Op
 - **Starting** stores a federation state (`FED#`, 10 minutes, works once): the provider, a nonce, the PKCE verifier and the pending request. The `state` sent to the provider is a random token, stored hashed. A second random token goes in a `__Host-litelogin_fed` cookie (`SameSite=Lax`), stored hashed in the state too: the callback must come from the browser that started the sign-in, so an attacker can't get a victim signed in to the attacker's account (login CSRF).
 - **The callback** uses up the state (on the same host), checks the cookie, exchanges the code with PKCE and the org's client secret, and verifies the ID token: an RS256 or ES256 signature by one of the provider's keys, `iss`, `aud` (and `azp`), `exp`, `iat` and the nonce.
 - **Calls to providers** go through an HTTP client that allows only HTTPS, follows no redirects, times out after 10 seconds, reads at most 1 MiB, and connects only to public addresses: the dialer checks the address it actually connects to, after DNS resolution, and refuses private, loopback, link-local (the instance metadata service) and other special-purpose ranges. Issuer URLs come from org admins, so this keeps them from reaching anything inside AWS. Discovery documents and keys are cached for an hour; an unknown key ID refetches the keys at most once a minute.
-- **Finding the user:** the provider's `sub` identifies the account at the provider, and an identity item links it to one user of the pool. The first sign-in creates the user, if the host's `registration_enabled` allows it, with the email from the ID token and no password. `email_verified` counts only for providers the org marks `trust_email_verified` (off by default: turn it on for providers that verify every address they vouch for, such as Google and Apple). For Microsoft Entra issuers it's read from the `xms_edov` optional claim (the domain's owner verified it) instead, since Entra's `email` is whatever the account's admin typed. Otherwise LiteLogin sends its own verification email, and pools that require a verified email (or two factors) wait for it, as for passwords. The email is never synced afterwards. An identity that created its user with an unverified email is marked unproven, and a password reset (which proves the email) removes it, so someone who signed up first with another person's email at a provider loses the account when its owner takes it back.
+- **Finding the user:** the provider's `sub` identifies the account at the provider, and an identity item links it to one user of the pool. The first sign-in creates the user, if the pool's `registration_enabled` allows it, with the email from the ID token and no password. `email_verified` counts only for providers the org marks `trust_email_verified` (off by default: turn it on for providers that verify every address they vouch for, such as Google and Apple). For Microsoft Entra issuers it's read from the `xms_edov` optional claim (the domain's owner verified it) instead, since Entra's `email` is whatever the account's admin typed. Otherwise LiteLogin sends its own verification email, and pools that require a verified email (or two factors) wait for it, as for passwords. The email is never synced afterwards. An identity that created its user with an unverified email is marked unproven, and a password reset (which proves the email) removes it, so someone who signed up first with another person's email at a provider loses the account when its owner takes it back.
 - **Never linked automatically:** if the email already belongs to a user, the provider account isn't linked to them, and the page says only that no account is linked and to sign in another way, whether or not the email exists. Otherwise whoever controls the email at any provider an org configures could take over the account. Users link existing accounts themselves, from the account page.
 - **Evidence of two factors:** a provider's `mfa_amr` and `mfa_acr` list the `amr` and `acr` values in its ID token that count as two factors. None count by default, not even `mfa`: the org decides whether it trusts the provider's second factor. With evidence, the sign-in counts as two factors. Without it, the pool's two-factor rules apply as they do to passwords: a user with an authenticator app gives a code (`/login/2fa`), and in a pool with `mfa_required` a user without one sets it up first.
 - **`amr` and `acr`:** a social sign-in is `["fed"]` and `urn:litelogin:acr:fed`; with the provider's evidence of two factors `["fed", "mfa"]`, and with an app code `["fed", "otp", "mfa"]` (a recovery code `["fed", "mfa"]`), all three `urn:litelogin:acr:mfa`. Clients that need a strong sign-in should check `acr` or `amr`: a provider account is only as strong as the provider's own sign-in.
@@ -307,7 +307,7 @@ The admin API is for deployment operators.
 | `/v1/clients/{client}/secret` | Rotate (returns the new secret once) |
 | `/v1/clients/{client}/hosts` | List the client's login hosts |
 | `/v1/orgs/{org}/hosts` | List, add a custom host |
-| `/v1/hosts/{host}` | Get (including verification status), update settings (registration, passkeys, identity providers, session lifetimes), remove (a custom host with no clients) |
+| `/v1/hosts/{host}` | Get (including verification status), update settings (identity providers, session lifetimes), remove (a custom host with no clients) |
 | `/v1/hosts/{host}/clients` | List the host's clients |
 | `/v1/hosts/{host}/clients/{client}` | Add (`PUT`, idempotent) or remove (`DELETE`; not the client's last host) |
 | `/v1/pools/{pool}/users` | Create (with an initial password, or by emailing a password-set link), list, search by `email_prefix` |
@@ -340,7 +340,7 @@ litelogin init --org "Acme" --client "Acme Portal" --redirect-uri https://app.ac
 
 # A second client on the same host: one sign-in serves both.
 litelogin client create --org {org} --host acme.login.example.com --name "Mobile app" --type public --redirect-uri com.acme.app:/callback
-litelogin host update acme.login.example.com --registration=false
+litelogin pool update {pool} --registration=false
 litelogin host add --org {org} login.acme.com
 litelogin host status login.acme.com
 litelogin host add-client login.acme.com {client}
