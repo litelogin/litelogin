@@ -1,6 +1,6 @@
 {{define "content"}}
 {{with .App}}
-<p class="crumbs"><a href="/orgs">Orgs</a> / <a href="/orgs/{{.Org.ID}}">{{.Org.Name}}</a> / Applications</p>
+<p class="crumbs"><a href="/orgs">Orgs</a> / <a href="/orgs/{{.Org.ID}}">{{.Org.Name}}</a> / <a href="/orgs/{{.Org.ID}}">Applications</a></p>
 <h1>{{.Name}} <span class="status status-{{.Status}}">{{.Status}}</span></h1>
 <nav class="tabs" aria-label="Application">
   {{$id := .ID}}{{$tab := .Tab}}

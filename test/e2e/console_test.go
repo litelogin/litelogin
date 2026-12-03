@@ -369,7 +369,7 @@ func TestConsoleUsers(t *testing.T) {
 
 	// The org page links to the pool, whose Users tab searches by the
 	// start of the email.
-	if org := get(t, "/orgs/"+acme.ID); !strings.Contains(org.body, `<a href="/pools/`+pool.ID+`">Customers</a>`) {
+	if org := get(t, "/orgs/"+acme.ID+"/pools"); !strings.Contains(org.body, `<a href="/pools/`+pool.ID+`">Customers</a>`) {
 		t.Fatalf("org page:\n%s", org.body)
 	}
 	if details := get(t, "/pools/"+pool.ID); details.status != http.StatusOK || !strings.Contains(details.body, "<h1>Customers") ||
@@ -466,7 +466,7 @@ func TestConsolePools(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := startConsole(t, h)
-	org := c.signIn(t, "/orgs/"+acme.ID)
+	org := c.signIn(t, "/orgs/"+acme.ID+"/pools")
 	if !strings.Contains(org.body, `href="/orgs/`+acme.ID+`/pools/new"`) {
 		t.Fatalf("org page has no New pool button:\n%s", org.body)
 	}
@@ -488,7 +488,7 @@ func TestConsolePools(t *testing.T) {
 	}
 
 	// Creating it shows the new pool's details.
-	res = post(url.Values{"name": {"Staff"}, "description": {"Acme's staff"}, "mfa_required": {"on"}})
+	res = post(url.Values{"name": {"Staff"}, "description": {"Acme's staff"}, "mfa_required": {"on"}, "passkeys": {"on"}})
 	if res.status != http.StatusOK || !strings.Contains(res.body, "<h1>Staff") || !strings.Contains(res.body, "The user pool was created.") {
 		t.Fatalf("create pool: %d\n%s", res.status, res.body)
 	}
@@ -504,7 +504,7 @@ func TestConsolePools(t *testing.T) {
 			customers = p
 		}
 	}
-	if !staff.MFARequired || staff.RequireEmailVerified || staff.Description != "Acme's staff" {
+	if !staff.MFARequired || staff.RequireEmailVerified || staff.Description != "Acme's staff" || staff.RegistrationEnabled || !staff.PasskeysEnabled {
 		t.Fatalf("created pool %+v", staff)
 	}
 	get := func(path string) response { return fetch(t, c.browser, http.MethodGet, c.srv.URL+path, nil) }
@@ -516,11 +516,13 @@ func TestConsolePools(t *testing.T) {
 	// Settings save with the version; a stale save shows what changed.
 	details := get("/pools/" + staff.ID)
 	version := versionField(t, details.body)
-	settings := url.Values{"version": {version}, "name": {"Staff"}, "description": {"Employees"}, "require_email_verified": {"on"}}
+	settings := url.Values{"version": {version}, "name": {"Staff"}, "description": {"Employees"}, "require_email_verified": {"on"},
+		"registration": {"on"}}
 	if res := postTo("/pools/"+staff.ID+"/settings", settings); res.status != http.StatusOK || !strings.Contains(res.body, "Saved.") {
 		t.Fatalf("save pool: %d\n%s", res.status, res.body)
 	}
-	if got, _ := h.st.GetPool(ctx, staff.ID); got.Description != "Employees" || !got.RequireEmailVerified || got.MFARequired {
+	if got, _ := h.st.GetPool(ctx, staff.ID); got.Description != "Employees" || !got.RequireEmailVerified || got.MFARequired ||
+		!got.RegistrationEnabled || got.PasskeysEnabled {
 		t.Fatalf("saved pool %+v", got)
 	}
 	settings.Set("name", "Workers")
@@ -562,7 +564,7 @@ func TestConsolePools(t *testing.T) {
 		t.Fatal(err)
 	}
 	if res := get(statusPath); strings.Contains(res.body, "hx-trigger") || !strings.Contains(res.body, "The pool and its users were deleted.") ||
-		!strings.Contains(res.body, `href="/orgs/`+acme.ID+`"`) {
+		!strings.Contains(res.body, `href="/orgs/`+acme.ID+`/pools"`) {
 		t.Fatalf("status once deleted:\n%s", res.body)
 	}
 }
@@ -601,11 +603,12 @@ func TestConsoleOrgs(t *testing.T) {
 		t.Fatalf("create org: %d\n%s", res.status, res.body)
 	}
 	host, err := h.st.GetLoginHost(ctx, "acme.login.test")
-	if err != nil || host.RegistrationEnabled || !host.PasskeysEnabled {
+	if err != nil {
 		t.Fatalf("default host %+v %v", host, err)
 	}
 	orgID := host.OrgID
-	if pools, err := h.st.ListPools(ctx, orgID); err != nil || len(pools) != 1 || pools[0].ID != host.PoolID {
+	if pools, err := h.st.ListPools(ctx, orgID); err != nil || len(pools) != 1 || pools[0].ID != host.PoolID ||
+		pools[0].RegistrationEnabled || !pools[0].PasskeysEnabled {
 		t.Fatalf("default pool %+v %v", pools, err)
 	}
 	if res := post("/orgs", url.Values{"name": {"Acme 2"}, "host_label": {"acme"}}); res.status != http.StatusUnprocessableEntity ||
@@ -615,7 +618,15 @@ func TestConsoleOrgs(t *testing.T) {
 
 	// Settings save with the version; a stale save shows what changed.
 	orgPath := "/orgs/" + orgID
-	version := versionField(t, get(orgPath).body)
+	for tab, want := range map[string]string{"": "New application", "/pools": "New pool", "/hosts": "acme.login.test", "/settings": "Suspend org"} {
+		if res := get(orgPath + tab); res.status != http.StatusOK || !strings.Contains(res.body, want) {
+			t.Fatalf("org tab %q: %d\n%s", tab, res.status, res.body)
+		}
+	}
+	if res := get(orgPath + "/users"); res.status != http.StatusNotFound {
+		t.Fatalf("unknown org tab: %d", res.status)
+	}
+	version := versionField(t, get(orgPath+"/settings").body)
 	if res := post(orgPath+"/settings", url.Values{"version": {version}, "name": {"Acme Inc"}, "description": {"Acme Corp"}}); res.status != http.StatusOK ||
 		!strings.Contains(res.body, "Saved.") || !strings.Contains(res.body, "<h1>Acme Inc") {
 		t.Fatalf("save org: %d\n%s", res.status, res.body)
@@ -644,7 +655,7 @@ func TestConsoleOrgs(t *testing.T) {
 	// The console's own org: the button is disabled, and a POST is
 	// refused.
 	consoleOrg := "/orgs/" + h.org.ID
-	if res := get(consoleOrg); !strings.Contains(res.body, "console's own org") || strings.Contains(res.body, "confirm=suspend") {
+	if res := get(consoleOrg + "/settings"); !strings.Contains(res.body, "console's own org") || strings.Contains(res.body, "confirm=suspend") {
 		t.Fatalf("console org page:\n%s", res.body)
 	}
 	res = post(consoleOrg+"/status", url.Values{"status": {"suspended"}, "confirm_name": {h.org.Name}})
@@ -673,7 +684,7 @@ func TestConsoleHosts(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := startConsole(t, h)
-	page := c.signIn(t, "/orgs/"+acme.ID)
+	page := c.signIn(t, "/orgs/"+acme.ID+"/hosts")
 	if !strings.Contains(page.body, `<a href="/hosts/acme.login.test">acme.login.test</a>`) ||
 		!strings.Contains(page.body, `href="/orgs/`+acme.ID+`/hosts/new"`) {
 		t.Fatalf("org page:\n%s", page.body)
@@ -713,15 +724,15 @@ func TestConsoleHosts(t *testing.T) {
 
 	// Sign-in options and sessions save separately, with the version.
 	version := versionField(t, get("/hosts/"+custom).body)
-	if res := post("/hosts/"+custom+"/signin", url.Values{"version": {version}, "passkeys": {"on"}}); res.status != http.StatusOK ||
-		!strings.Contains(res.body, "Saved.") {
+	if res := post("/hosts/"+custom+"/signin", url.Values{"version": {version}}); res.status != http.StatusOK ||
+		!strings.Contains(res.body, "Saved.") || strings.Contains(res.body, `name="passkeys"`) {
 		t.Fatalf("save sign-in options: %d\n%s", res.status, res.body)
 	}
-	if got, _ := h.st.GetLoginHost(ctx, custom); got.RegistrationEnabled || !got.PasskeysEnabled {
-		t.Fatalf("sign-in options %+v", got.HostSettings)
+	if got, _ := h.st.GetLoginHost(ctx, custom); got.Version < 2 {
+		t.Fatalf("sign-in options %+v", got)
 	}
-	res = post("/hosts/"+custom+"/signin", url.Values{"version": {version}, "registration": {"on"}})
-	if res.status != http.StatusUnprocessableEntity || !strings.Contains(res.body, "Passkeys: <code>on</code>") {
+	res = post("/hosts/"+custom+"/signin", url.Values{"version": {version}})
+	if res.status != http.StatusUnprocessableEntity || !strings.Contains(res.body, "Another admin changed this login host") {
 		t.Fatalf("stale save: %d\n%s", res.status, res.body)
 	}
 	sessions := get("/hosts/" + custom + "/sessions")
@@ -732,7 +743,7 @@ func TestConsoleHosts(t *testing.T) {
 	}
 	res = post("/hosts/"+custom+"/sessions", url.Values{"version": {versionField(t, sessions.body)},
 		"session_ttl": {"3600"}, "session_idle_ttl": {"1800"}})
-	if got, _ := h.st.GetLoginHost(ctx, custom); res.status != http.StatusOK || got.SessionTTL != 3600 || !got.PasskeysEnabled {
+	if got, _ := h.st.GetLoginHost(ctx, custom); res.status != http.StatusOK || got.SessionTTL != 3600 {
 		t.Fatalf("save sessions: %d %+v", res.status, got.HostSettings)
 	}
 
@@ -772,7 +783,7 @@ func TestConsoleHosts(t *testing.T) {
 		t.Fatal(err)
 	}
 	if res := get(status); strings.Contains(res.body, "hx-trigger") || !strings.Contains(res.body, "The login host was removed.") ||
-		!strings.Contains(res.body, `href="/orgs/`+acme.ID+`"`) {
+		!strings.Contains(res.body, `href="/orgs/`+acme.ID+`/hosts"`) {
 		t.Fatalf("removed status:\n%s", res.body)
 	}
 }

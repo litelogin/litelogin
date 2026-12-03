@@ -1,5 +1,5 @@
 {{define "content"}}
-<p class="crumbs"><a href="/orgs">Orgs</a> / <a href="/orgs/{{.Org.ID}}">{{.Org.Name}}</a></p>
+<p class="crumbs"><a href="/orgs">Orgs</a> / <a href="/orgs/{{.Org.ID}}">{{.Org.Name}}</a> / <a href="/orgs/{{.Org.ID}}/hosts">Login hosts</a></p>
 <h1>Add a custom domain</h1>
 {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
 {{with .NewHost}}
@@ -14,11 +14,11 @@
       {{$pool := .Pool}}
       {{range $.Pools}}<option value="{{.ID}}"{{if eq .ID $pool}} selected{{end}}>{{.Name}}</option>{{end}}
     </select></label>
-  <p><button type="submit" class="button">Add login host</button> <a href="/orgs/{{$.Org.ID}}">Cancel</a></p>
+  <p><button type="submit" class="button">Add login host</button> <a href="/orgs/{{$.Org.ID}}/hosts">Cancel</a></p>
 </form>
 {{else}}
 <p class="empty">This deployment doesn't serve custom domains. Turn them on with the full setup or <code>custom_hosts = true</code> (SelfHosting.md, "Custom domains"), then add hosts here.</p>
-<p><a href="/orgs/{{$.Org.ID}}">Back to {{$.Org.Name}}</a></p>
+<p><a href="/orgs/{{$.Org.ID}}/hosts">Back to {{$.Org.Name}}</a></p>
 {{end}}
 {{end}}
 {{end}}

@@ -327,7 +327,7 @@ func TestMFASignInRevoked(t *testing.T) {
 // not just the password.
 func TestMFAConfirmBeforeChanges(t *testing.T) {
 	e := newEnv(t, false)
-	e.updateHost(func(h *store.LoginHost) { h.PasskeysEnabled = true })
+	e.updatePool(func(p *store.Pool) { p.PasskeysEnabled = true })
 	secret, codes, step := e.mfaUser()
 	b := e.browser()
 	expectRedirect(t, e.signInStep(b, password, crypto.TOTPCode(secret, step+1)), "/account")

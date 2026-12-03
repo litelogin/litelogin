@@ -31,8 +31,8 @@ type MigrationReport struct {
 // org-owned ones (a one-off, for data created before the change):
 //
 //  1. defaultHost becomes the org's default host, on its client's pool,
-//     with the settings that client had (registration, sessions; a theme
-//     is dropped);
+//     with the settings that client had (sessions; registration, for
+//     MigratePoolSettings to move to the pool; a theme is dropped);
 //  2. every client of the org joins it (they must all use that pool);
 //  3. the org's other subdomain hosts are deleted, and the host settings
 //     are removed from the client items.
@@ -92,7 +92,12 @@ func (s *Store) MigrateToSharedHosts(ctx context.Context, orgID, defaultHost str
 			return nil, fmt.Errorf("store: client %s uses pool %s, not the default host's pool %s", c.ID, c.UserPoolID, owner.UserPoolID)
 		}
 	}
-	var settings HostSettings
+	var settings struct {
+		HostSettings
+		// Hosts no longer have it, so it's written to the host as a legacy
+		// attribute, for MigratePoolSettings to move to the pool.
+		RegistrationEnabled *bool `dynamodbav:"registration_enabled"`
+	}
 	if err := s.get(ctx, s.config, key(pfxClient+owner.ID, skDetails), &settings); err != nil {
 		return nil, err
 	}
@@ -101,12 +106,15 @@ func (s *Store) MigrateToSharedHosts(ctx context.Context, orgID, defaultHost str
 	now := s.unix()
 	it := hostItem{keys: keys{pfxLoginHost + host, skDetails}, LoginHost: LoginHost{
 		OrgID: orgID, PoolID: owner.UserPoolID, Type: HostTypeDefault, Status: HostVerified,
-		HostSettings: settings, CreatedAt: now, UpdatedAt: now, Version: 1,
+		HostSettings: settings.HostSettings, CreatedAt: now, UpdatedAt: now, Version: 1,
 	}}
-	for _, v := range []any{it, orgIndexItem{keys{pfxOrg + orgID, pfxLoginHost + host}}} {
+	for i, v := range []any{it, orgIndexItem{keys{pfxOrg + orgID, pfxLoginHost + host}}} {
 		item, err := marshal(v)
 		if err != nil {
 			return nil, err
+		}
+		if i == 0 && settings.RegistrationEnabled != nil {
+			item["registration_enabled"] = avB(*settings.RegistrationEnabled)
 		}
 		if _, err := s.db.PutItem(ctx, &dynamodb.PutItemInput{TableName: aws.String(s.config), Item: item}); err != nil {
 			return nil, fmt.Errorf("store: migrate: %w", err)

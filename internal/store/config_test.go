@@ -67,10 +67,10 @@ func TestPools(t *testing.T) {
 		t.Fatalf("ListPools = %+v", pools)
 	}
 
-	p1.Name, p1.RequireEmailVerified = "Customers", true
+	p1.Name, p1.RequireEmailVerified, p1.RegistrationEnabled, p1.PasskeysEnabled = "Customers", true, true, true
 	stale := *p1
 	must(t, e.UpdatePool(e.ctx, p1))
-	if p1.Version != 2 || p1.Name != "Customers" || !p1.RequireEmailVerified {
+	if p1.Version != 2 || p1.Name != "Customers" || !p1.RequireEmailVerified || !p1.RegistrationEnabled || !p1.PasskeysEnabled {
 		t.Fatalf("after UpdatePool: %+v", p1)
 	}
 	wantErr(t, e.UpdatePool(e.ctx, &stale), ErrVersionMismatch)
@@ -184,7 +184,7 @@ func TestOrgWithHost(t *testing.T) {
 	h, err := e.GetLoginHost(e.ctx, "  "+strings.ToUpper(f.host)+".:443")
 	must(t, err)
 	if h.OrgID != f.org.ID || h.PoolID != f.pool.ID || h.Type != HostTypeDefault || h.Status != HostVerified ||
-		!h.RegistrationEnabled || h.SessionTTL != 604800 {
+		h.SessionTTL != 604800 {
 		t.Fatalf("default host = %+v", h)
 	}
 	pools, err := e.ListPools(e.ctx, f.org.ID)
@@ -243,12 +243,12 @@ func TestLoginHosts(t *testing.T) {
 		ExpressionAttributeValues: map[string]types.AttributeValue{":t": &types.AttributeValueMemberM{
 			Value: map[string]types.AttributeValue{"brand_name": avS("Customer")}}}})
 	must(t, err)
-	custom.RegistrationEnabled = false
+	custom.SessionTTL = 3600
 	stale := *custom
 	must(t, e.UpdateHostSettings(e.ctx, custom))
 	h, err := e.GetLoginHost(e.ctx, "login.customer.com")
 	must(t, err)
-	if h.Version != 2 || h.RegistrationEnabled || h.Status != HostPending || h.PoolID != f.pool.ID {
+	if h.Version != 2 || h.SessionTTL != 3600 || h.Status != HostPending || h.PoolID != f.pool.ID {
 		t.Fatalf("after UpdateHostSettings: %+v", h)
 	}
 	var raw map[string]any

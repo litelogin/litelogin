@@ -1,6 +1,6 @@
 {{define "content"}}
 {{with .PoolPage}}
-<p class="crumbs"><a href="/orgs">Orgs</a> / <a href="/orgs/{{.Org.ID}}">{{.Org.Name}}</a> / User pools</p>
+<p class="crumbs"><a href="/orgs">Orgs</a> / <a href="/orgs/{{.Org.ID}}">{{.Org.Name}}</a> / <a href="/orgs/{{.Org.ID}}/pools">User pools</a></p>
 <h1>{{.Name}} <span class="status status-{{.Status}}">{{.Status}}</span></h1>
 <nav class="tabs" aria-label="User pool">
   {{$id := .ID}}{{$tab := .Tab}}
@@ -34,11 +34,18 @@
   <label>Name <input name="name" value="{{.Form.Name}}" required maxlength="100"></label>
   <label>Description <input name="description" value="{{.Form.Description}}" maxlength="500"></label>
   <fieldset>
+    <legend>Accounts</legend>
+    <label class="check"><input type="checkbox" name="registration"{{if .Form.Registration}} checked{{end}}>
+      Anyone can register <span class="hint">People create their own accounts, on the sign-in page or by signing in with an identity provider. Off: only admins add users, and can invite them by email.</span></label>
+  </fieldset>
+  <fieldset>
     <legend>Sign-in</legend>
+    <label class="check"><input type="checkbox" name="passkeys"{{if .Form.Passkeys}} checked{{end}}>
+      Passkeys <span class="hint">Users can add passkeys on their account page and sign in with them. A passkey works only on the login host where it was added.</span></label>
     <label class="check"><input type="checkbox" name="require_email_verified"{{if .Form.RequireEmailVerified}} checked{{end}}>
       Require a verified email <span class="hint">Users verify their email before they can sign in to an application.</span></label>
     <label class="check"><input type="checkbox" name="mfa_required"{{if .Form.MFARequired}} checked{{end}}>
-      Require two-factor sign-in <span class="hint">Users sign in with a passkey, or a password and an authenticator app. Users without either set one up at their next sign-in.</span></label>
+      Require two-factor sign-in <span class="hint">Users sign in with a password and an authenticator app, or with a passkey if passkeys are on. Users without either set one up at their next sign-in.</span></label>
   </fieldset>
   <p><button type="submit" class="button">Save</button></p>
 </form>
@@ -147,7 +154,7 @@
 {{else}}<div id="pool-status"></div>{{end}}
 {{else}}
 <div id="pool-status" class="notice" role="status">
-  <p>The pool and its users were deleted.{{with $.Org}} <a href="/orgs/{{.ID}}">Back to {{.Name}}</a>{{end}}</p>
+  <p>The pool and its users were deleted.{{with $.Org}} <a href="/orgs/{{.ID}}/pools">Back to {{.Name}}</a>{{end}}</p>
 </div>
 {{end}}
 {{end}}

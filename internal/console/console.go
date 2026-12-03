@@ -133,6 +133,7 @@ func (s *Server) Handler() http.Handler {
 	page("GET /orgs/new", s.newOrgPage)
 	page("POST /orgs", s.createOrg)
 	page("GET /orgs/{org}", s.org)
+	page("GET /orgs/{org}/{tab}", s.org)
 	page("POST /orgs/{org}/settings", s.saveOrg)
 	page("POST /orgs/{org}/status", s.setOrgStatus)
 

@@ -124,7 +124,7 @@ func (s *Server) failJSON(w http.ResponseWriter, r *http.Request, err error) {
 // passkeysOn reports whether the host allows passkeys, answering 404 if
 // it doesn't.
 func passkeysOn(w http.ResponseWriter, t *tenant) bool {
-	if !t.Login.PasskeysEnabled {
+	if !t.Pool.PasskeysEnabled {
 		jsonError(w, http.StatusNotFound, "Passkeys aren't available here.")
 		return false
 	}
@@ -569,7 +569,7 @@ func (s *Server) removePasskey(w http.ResponseWriter, r *http.Request, t *tenant
 // pageScript is the passkey script for a page, if the host allows
 // passkeys.
 func pageScript(t *tenant) template.JS {
-	if t == nil || !t.Login.PasskeysEnabled {
+	if t == nil || !t.Pool.PasskeysEnabled {
 		return ""
 	}
 	return template.JS(passkeyScript) //nolint:gosec // a constant embedded script

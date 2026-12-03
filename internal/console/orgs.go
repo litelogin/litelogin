@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -12,7 +13,27 @@ import (
 )
 
 // Org pages: the list of orgs, a form to create one, and an org's page,
-// which ends with its settings and a Danger zone (suspend or reactivate).
+// with four tabs, each a page of its own:
+//
+//	/orgs/{org}           Applications
+//	/orgs/{org}/pools     User pools
+//	/orgs/{org}/hosts     Login hosts
+//	/orgs/{org}/settings  Name and description, and a Danger zone
+//	                      (suspend or reactivate)
+
+// orgTab is one of the org page's tabs. The lists' tabs show how many
+// each has.
+type orgTab struct {
+	Slug, Name string
+	Count      int
+	Counted    bool
+}
+
+var orgTabSlugs = []clientTab{{"", "Applications"}, {"pools", "User pools"}, {"hosts", "Login hosts"}, {"settings", "Settings"}}
+
+func validOrgTab(slug string) bool {
+	return slices.ContainsFunc(orgTabSlugs, func(t clientTab) bool { return t.Slug == slug })
+}
 
 // orgs lists every org, a page at a time.
 func (s *Server) orgs(w http.ResponseWriter, r *http.Request, v *viewer) {
@@ -46,13 +67,14 @@ type orgForm struct {
 	Version                      int64
 }
 
-// loadOrgPage reads what the org page shows.
-func (s *Server) loadOrgPage(ctx context.Context, p admin.Principal, id string) (pageData, error) {
+// loadOrgPage reads what a tab of the org page shows. Every tab reads the
+// three lists, for the counts on the tabs.
+func (s *Server) loadOrgPage(ctx context.Context, p admin.Principal, id, tab string) (pageData, error) {
 	org, err := s.Service.GetOrg(ctx, p, id)
 	if err != nil {
 		return pageData{}, err
 	}
-	d := pageData{Title: org.Name, Org: org, OrgEdit: &orgEdit{
+	d := pageData{Title: org.Name, Org: org, OrgTab: tab, OrgEdit: &orgEdit{
 		Form: orgForm{Name: org.Name, Description: org.Description, Version: org.Version},
 	}}
 	if d.Pools, err = s.Service.ListPools(ctx, p, id); err != nil {
@@ -66,6 +88,14 @@ func (s *Server) loadOrgPage(ctx context.Context, p admin.Principal, id string) 
 	}
 	if d.OrgEdit.System, err = s.isConsoleOrg(ctx, p, id); err != nil {
 		return d, err
+	}
+	counts := map[string]int{"": len(d.Clients), "pools": len(d.Pools), "hosts": len(d.Hosts)}
+	for _, t := range orgTabSlugs {
+		n, counted := counts[t.Slug]
+		d.OrgTabs = append(d.OrgTabs, orgTab{Slug: t.Slug, Name: t.Name, Count: n, Counted: counted})
+		if t.Slug == tab && tab != "" {
+			d.Title = t.Name + " · " + org.Name
+		}
 	}
 	return d, nil
 }
@@ -84,10 +114,14 @@ func (s *Server) isConsoleOrg(ctx context.Context, p admin.Principal, orgID stri
 	return pool.OrgID == orgID, nil
 }
 
-// org shows an org with its applications, login hosts and pools, and its
-// settings.
+// org shows one of an org's tabs.
 func (s *Server) org(w http.ResponseWriter, r *http.Request, v *viewer) {
-	d, err := s.loadOrgPage(r.Context(), v.principal(), r.PathValue("org"))
+	tab := r.PathValue("tab")
+	if !validOrgTab(tab) {
+		s.notFound(w, r, v)
+		return
+	}
+	d, err := s.loadOrgPage(r.Context(), v.principal(), r.PathValue("org"), tab)
 	if err != nil {
 		s.fail(w, r, v, err)
 		return
@@ -102,15 +136,15 @@ func (s *Server) org(w http.ResponseWriter, r *http.Request, v *viewer) {
 		"suspended":   "The org was suspended. Its users can't sign in.",
 		"reactivated": "The org was reactivated.",
 	}[q.Get("deleted")+q.Get("done")]
-	if q.Get("confirm") == "suspend" && d.Org.Status == store.OrgActive && !d.OrgEdit.System {
+	if tab == "settings" && q.Get("confirm") == "suspend" && d.Org.Status == store.OrgActive && !d.OrgEdit.System {
 		d.OrgEdit.Confirm = "suspend"
 	}
 	s.render(w, r, v, http.StatusOK, "org", d)
 }
 
-// orgMessage shows the org page again, with what's wrong.
+// orgMessage shows the org's Settings tab again, with what's wrong.
 func (s *Server) orgMessage(w http.ResponseWriter, r *http.Request, v *viewer, msg string, keep func(*pageData)) {
-	d, err := s.loadOrgPage(r.Context(), v.principal(), r.PathValue("org"))
+	d, err := s.loadOrgPage(r.Context(), v.principal(), r.PathValue("org"), "settings")
 	if err != nil {
 		s.fail(w, r, v, err)
 		return
@@ -161,7 +195,7 @@ func (s *Server) saveOrg(w http.ResponseWriter, r *http.Request, v *viewer) {
 		})
 		return
 	}
-	seeOther(w, r, "/orgs/"+id+"?done=saved")
+	seeOther(w, r, "/orgs/"+id+"/settings?done=saved")
 }
 
 // setOrgStatus suspends an org once its name is typed, or reactivates it.
@@ -209,7 +243,7 @@ func (s *Server) setOrgStatus(w http.ResponseWriter, r *http.Request, v *viewer)
 		s.orgMessage(w, r, v, msg, nil)
 		return
 	}
-	seeOther(w, r, "/orgs/"+id+"?done="+done)
+	seeOther(w, r, "/orgs/"+id+"/settings?done="+done)
 }
 
 // newOrgPage is the form to create an org.
@@ -227,7 +261,7 @@ func (s *Server) createOrg(w http.ResponseWriter, r *http.Request, v *viewer) {
 		Registration: r.PostFormValue("registration") == "on", Passkeys: r.PostFormValue("passkeys") == "on",
 	}
 	in := admin.OrgInput{Name: &f.Name, Description: &f.Description,
-		HostSettings: &admin.HostSettingsInput{RegistrationEnabled: &f.Registration, PasskeysEnabled: &f.Passkeys}}
+		PoolSettings: &admin.PoolInput{RegistrationEnabled: &f.Registration, PasskeysEnabled: &f.Passkeys}}
 	if f.HostLabel != "" {
 		in.HostLabel = &f.HostLabel
 	}

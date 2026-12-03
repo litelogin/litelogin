@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -127,6 +128,7 @@ func action[T any](a *App, cmd *cobra.Command, path string) error {
 func (a *App) orgCommand() *cobra.Command {
 	var name, desc, label, key string
 	var hs hostSettingsFlags
+	var pa poolAccessFlags
 	create := &cobra.Command{
 		Use: "create", Short: "Create an org, with its default user pool and default login host", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -137,6 +139,9 @@ func (a *App) orgCommand() *cobra.Command {
 			if settings := hs.body(cmd); len(settings) > 0 {
 				body["host_settings"] = settings
 			}
+			if settings := pa.body(cmd); len(settings) > 0 {
+				body["pool_settings"] = settings
+			}
 			return createAndShow[admin.Org](a, cmd, "/v1/orgs", key, body)
 		},
 	}
@@ -144,6 +149,7 @@ func (a *App) orgCommand() *cobra.Command {
 	create.Flags().StringVar(&desc, "description", "", "description")
 	create.Flags().StringVar(&label, "host-label", "", "default login host label (default: from the name)")
 	hs.register(create, false)
+	pa.register(create) // the default pool's
 	_ = create.MarkFlagRequired("name")
 	idempotencyFlag(create, &key)
 
@@ -277,11 +283,13 @@ func listPages[T any](a *App, cmd *cobra.Command, path string, q url.Values, lim
 func (a *App) poolCommand() *cobra.Command {
 	var org, name, desc, key string
 	var verified, mfa bool
+	var pa poolAccessFlags
 	create := &cobra.Command{
 		Use: "create", Short: "Create a user pool in an org", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return createAndShow[admin.Pool](a, cmd, "/v1/orgs/"+esc(org)+"/pools", key,
-				map[string]any{"name": name, "description": desc, "require_email_verified": verified, "mfa_required": mfa})
+			body := pa.body(cmd)
+			body["name"], body["description"], body["require_email_verified"], body["mfa_required"] = name, desc, verified, mfa
+			return createAndShow[admin.Pool](a, cmd, "/v1/orgs/"+esc(org)+"/pools", key, body)
 		},
 	}
 	create.Flags().StringVar(&org, "org", "", "org ID (required)")
@@ -289,6 +297,7 @@ func (a *App) poolCommand() *cobra.Command {
 	create.Flags().StringVar(&desc, "description", "", "description")
 	create.Flags().BoolVar(&verified, "require-email-verified", false, "users must verify their email before they can log in")
 	create.Flags().BoolVar(&mfa, "mfa-required", false, mfaRequiredHelp)
+	pa.register(create)
 	_ = create.MarkFlagRequired("org")
 	_ = create.MarkFlagRequired("name")
 	idempotencyFlag(create, &key)
@@ -300,7 +309,8 @@ func (a *App) poolCommand() *cobra.Command {
 			if _, err := a.get(cmd, "/v1/orgs/"+esc(org)+"/pools", &out); err != nil {
 				return err
 			}
-			return printList(a.Stdout, a.output, out.Items, "", "id", "name", "status", "require_email_verified", "mfa_required", "version")
+			return printList(a.Stdout, a.output, out.Items, "", "id", "name", "status", "registration_enabled", "passkeys_enabled",
+				"require_email_verified", "mfa_required", "version")
 		},
 	}
 	list.Flags().StringVar(&org, "org", "", "org ID (required)")
@@ -309,14 +319,16 @@ func (a *App) poolCommand() *cobra.Command {
 	upd := &cobra.Command{
 		Use: "update POOL", Short: "Change a user pool's settings", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return update[admin.Pool](a, cmd, "/v1/pools/"+esc(args[0]),
-				changed(cmd, map[string]any{"name": &name, "description": &desc, "require-email-verified": &verified, "mfa-required": &mfa}))
+			body := changed(cmd, map[string]any{"name": &name, "description": &desc, "require-email-verified": &verified, "mfa-required": &mfa})
+			maps.Copy(body, pa.body(cmd))
+			return update[admin.Pool](a, cmd, "/v1/pools/"+esc(args[0]), body)
 		},
 	}
 	upd.Flags().StringVar(&name, "name", "", "new name")
 	upd.Flags().StringVar(&desc, "description", "", "new description")
 	upd.Flags().BoolVar(&verified, "require-email-verified", false, "users must verify their email before they can log in")
 	upd.Flags().BoolVar(&mfa, "mfa-required", false, mfaRequiredHelp)
+	pa.register(upd)
 
 	return group("pool", "Manage user pools",
 		create, list,
@@ -380,10 +392,32 @@ func (f *clientFlags) body(cmd *cobra.Command) map[string]any {
 	return body
 }
 
+// poolAccessFlags are a user pool's settings for who can register and
+// whether passkeys are on.
+type poolAccessFlags struct {
+	registration, passkeys bool
+}
+
+func (f *poolAccessFlags) register(cmd *cobra.Command) {
+	fl := cmd.Flags()
+	fl.BoolVar(&f.registration, "registration", true, "anyone can create an account (otherwise only admins add users)")
+	fl.BoolVar(&f.passkeys, "passkeys", false, "users can add passkeys and sign in with them")
+}
+
+// body returns the flags given, by their API field names.
+func (f *poolAccessFlags) body(cmd *cobra.Command) map[string]any {
+	body := map[string]any{}
+	if cmd.Flags().Changed("registration") {
+		body["registration_enabled"] = f.registration
+	}
+	if cmd.Flags().Changed("passkeys") {
+		body["passkeys_enabled"] = f.passkeys
+	}
+	return body
+}
+
 // hostSettingsFlags are a login host's settings.
 type hostSettingsFlags struct {
-	registration        bool
-	passkeys            bool
 	idps                []string
 	sessionTTL, idleTTL int64
 }
@@ -392,8 +426,6 @@ type hostSettingsFlags struct {
 // providers yet, so org create leaves out --idps (withIDPs false).
 func (f *hostSettingsFlags) register(cmd *cobra.Command, withIDPs bool) {
 	fl := cmd.Flags()
-	fl.BoolVar(&f.registration, "registration", true, "allow users to register on the login pages")
-	fl.BoolVar(&f.passkeys, "passkeys", false, "let users add passkeys and sign in with them")
 	if withIDPs {
 		fl.StringSliceVar(&f.idps, "idps", nil, `identity providers of the pool to show on the sign-in page, in order (replaces the list; "" for none)`)
 	}
@@ -402,17 +434,7 @@ func (f *hostSettingsFlags) register(cmd *cobra.Command, withIDPs bool) {
 }
 
 func (f *hostSettingsFlags) body(cmd *cobra.Command) map[string]any {
-	body := changed(cmd, map[string]any{
-		"registration": &f.registration, "passkeys": &f.passkeys, "session-ttl": &f.sessionTTL, "session-idle-ttl": &f.idleTTL,
-	})
-	if v, ok := body["registration"]; ok {
-		delete(body, "registration")
-		body["registration_enabled"] = v
-	}
-	if v, ok := body["passkeys"]; ok {
-		delete(body, "passkeys")
-		body["passkeys_enabled"] = v
-	}
+	body := changed(cmd, map[string]any{"session-ttl": &f.sessionTTL, "session-idle-ttl": &f.idleTTL})
 	if fl := cmd.Flags().Lookup("idps"); fl != nil && fl.Changed {
 		body["idps"] = append([]string{}, f.idps...) // [] clears the list
 	}
@@ -509,7 +531,7 @@ func (a *App) clientCommand() *cobra.Command {
 
 // ---- host ----
 
-var hostColumns = []string{"host", "type", "status", "user_pool_id", "registration_enabled", "passkeys_enabled", "idps", "version"}
+var hostColumns = []string{"host", "type", "status", "user_pool_id", "idps", "version"}
 
 func (a *App) hostCommand() *cobra.Command {
 	var org, client, pool string

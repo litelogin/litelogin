@@ -288,13 +288,13 @@ Without custom hosts, `cloudfront_plan = "free"` (Lean's default) puts the defau
 
 ## Passkeys
 
-Passkeys are off by default. Turn them on per login host:
+Passkeys are off by default. Turn them on per user pool:
 
 ```sh
-dist/litelogin host update login.acme.com --passkeys
+dist/litelogin pool update POOL --passkeys
 ```
 
-Users can then add a passkey on their account page and sign in with it. A passkey works only on the host it was made on: moving an org's clients to a new host means its users add new passkeys there. To remove a lost passkey for a user, use `dist/litelogin user passkey list USER` and `user passkey remove USER PASSKEY`, which also signs the user out everywhere.
+Users can then add a passkey on their account page and sign in with it, on every login host of the pool. A passkey works only on the host it was made on: moving an org's clients to a new host means its users add new passkeys there. To remove a lost passkey for a user, use `dist/litelogin user passkey list USER` and `user passkey remove USER PASSKEY`, which also signs the user out everywhere.
 
 ### Two-factor sign-in
 
@@ -310,7 +310,7 @@ A user who lost both their authenticator app and their recovery codes needs an a
 
 ### Social sign-in
 
-Social sign-in is being built ([#37](https://github.com/litelogin/litelogin/issues/37)). OpenID Connect providers (Google, Microsoft and others) work: the sign-in and registration pages show a "Continue with" link for each provider a host lists, and a first sign-in creates the account when the host allows registration. Users with an account link providers from their account page: a provider account whose email is already registered isn't linked automatically. GitHub and Apple providers can be configured but aren't shown yet. `litelogin user identity list USER` shows a user's linked accounts, and `user identity unlink USER IDP` removes one and logs them out everywhere.
+Social sign-in is being built ([#37](https://github.com/litelogin/litelogin/issues/37)). OpenID Connect providers (Google, Microsoft and others) work: the sign-in and registration pages show a "Continue with" link for each provider a host lists, and a first sign-in creates the account when the pool allows registration. Users with an account link providers from their account page: a provider account whose email is already registered isn't linked automatically. GitHub and Apple providers can be configured but aren't shown yet. `litelogin user identity list USER` shows a user's linked accounts, and `user identity unlink USER IDP` removes one and logs them out everywhere.
 
 Each org registers its own app with each provider, with the callback URL of every login host of the pool as a redirect URI: `https://HOST/federation/callback`.
 
@@ -363,6 +363,15 @@ Upgrading from a version with the synthetic monitor removes its Lambda function,
 Upgrading from a version before `setup` replaces two variables: `cloudfront_free_plan = true` is now `cloudfront_plan = "free"`, and `monitoring = "reduced"` is `metrics = "alarmed"`, `dashboard = false` and `lambda_logs = "failures"` (or `setup = "lean"` for all of them, with no custom hosts). `tracing` takes `"xray"` or `"off"` instead of a bool, and is on by default in Full: set `tracing = "off"` to keep it off.
 
 Upgrading a Lean deployment from a version before `table_encryption` switches its tables from the customer managed key to DynamoDB's AWS owned key, in place and without downtime, and schedules the old key's deletion (the plan shows it destroyed). A key pending deletion can't be used, so point-in-time restore points from before the switch can no longer be restored. To keep them, or the customer managed key, set `table_encryption = "customer-managed"`.
+
+Upgrading from a version where registration and passkeys were login host settings moves them to the user pool. Before deploying, copy them to the pools, with the environment's AWS credentials:
+
+```sh
+LITELOGIN_CONFIG_TABLE=litelogin-<environment>-config LITELOGIN_SESSION_TABLE=litelogin-<environment>-session \
+  go run ./cmd/migratepools          # shows what each pool gets; add -apply to write it
+```
+
+A pool gets registration if any of its hosts had it on, and passkeys likewise. Until a pool has the settings, both are off in it, so run it before the deploy. It leaves pools that already have them alone, so running it again is safe.
 
 ## Deploying from GitHub Actions
 
