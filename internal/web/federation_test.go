@@ -250,7 +250,7 @@ func TestFederatedSignUpDoesNotLinkExistingEmail(t *testing.T) {
 	expectRedirect(t, b.get("/account"), "/login")
 
 	// The same page when registration is off.
-	e.updateHost(func(h *store.LoginHost) { h.RegistrationEnabled = false })
+	e.updatePool(func(p *store.Pool) { p.RegistrationEnabled = false })
 	p.SetUser(fedtest.User{Subject: "new", Email: "new@example.com", EmailVerified: true})
 	expect(t, fedSignIn(t, e.browser(), p, "/login"), http.StatusForbidden, "no account here linked to your Fake account")
 }

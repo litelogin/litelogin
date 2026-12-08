@@ -5,6 +5,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
 // putRaw writes an item as given, for data in a legacy shape.
@@ -61,8 +62,13 @@ func TestMigrateToSharedHosts(t *testing.T) {
 	h, err := e.GetLoginHost(e.ctx, "main.example.com")
 	must(t, err)
 	if h.OrgID != org.ID || h.PoolID != pool.ID || h.Type != HostTypeDefault || h.Status != HostVerified ||
-		!h.RegistrationEnabled || h.SessionTTL != 3600 || h.SessionIdleTTL != 600 {
+		h.SessionTTL != 3600 || h.SessionIdleTTL != 600 {
 		t.Fatalf("default host = %+v", h)
+	}
+	var legacy legacyHostAccess
+	must(t, e.get(e.ctx, e.config, key(pfxLoginHost+"main.example.com", skDetails), &legacy))
+	if legacy.RegistrationEnabled == nil || !*legacy.RegistrationEnabled {
+		t.Fatalf("default host's registration_enabled = %v, want true, for MigratePoolSettings", legacy.RegistrationEnabled)
 	}
 	ids, err := e.ListHostClients(e.ctx, "main.example.com")
 	must(t, err)
@@ -103,5 +109,113 @@ func TestMigrateToSharedHosts(t *testing.T) {
 	// Done once only.
 	if _, err := e.MigrateToSharedHosts(e.ctx, org.ID, "main.example.com"); err == nil {
 		t.Fatal("migrated twice")
+	}
+}
+
+// legacyHost gives a host the access settings hosts had before they moved
+// to the pool.
+func (e *testEnv) legacyHost(t *testing.T, host string, registration, passkeys bool) {
+	t.Helper()
+	_, err := e.db.UpdateItem(e.ctx, &dynamodb.UpdateItemInput{
+		TableName:                 aws.String(e.config),
+		Key:                       key(pfxLoginHost+host, skDetails),
+		UpdateExpression:          aws.String("SET registration_enabled = :r, passkeys_enabled = :p"),
+		ExpressionAttributeValues: map[string]types.AttributeValue{":r": avB(registration), ":p": avB(passkeys)},
+	})
+	must(t, err)
+}
+
+// unsetPoolAccess removes a pool's registration and passkeys settings, as
+// pools were before they had them.
+func (e *testEnv) unsetPoolAccess(t *testing.T, poolID string) {
+	t.Helper()
+	_, err := e.db.UpdateItem(e.ctx, &dynamodb.UpdateItemInput{
+		TableName:        aws.String(e.config),
+		Key:              key(pfxPool+poolID, skDetails),
+		UpdateExpression: aws.String("REMOVE registration_enabled, passkeys_enabled"),
+	})
+	must(t, err)
+}
+
+func TestMigratePoolSettings(t *testing.T) {
+	e := newTestEnv(t)
+	// Org A: its default pool's hosts disagree; a second pool has no host.
+	f := e.newFixture(t)
+	custom := e.newCustomHost(t, f.org.ID, f.pool.ID, "login."+newID()+".example")
+	e.legacyHost(t, f.host, false, false)
+	e.legacyHost(t, custom.Host, true, true)
+	e.unsetPoolAccess(t, f.pool.ID)
+	bare := e.newPool(t, f.org.ID)
+	e.unsetPoolAccess(t, bare.ID)
+	// Org B: invite-only, and already migrated by hand.
+	g := e.newFixture(t)
+	e.legacyHost(t, g.host, false, false)
+	e.unsetPoolAccess(t, g.pool.ID)
+	done := e.newFixture(t)
+	p, err := e.GetPool(e.ctx, done.pool.ID)
+	must(t, err)
+	p.RegistrationEnabled, p.PasskeysEnabled = false, true
+	must(t, e.UpdatePool(e.ctx, p))
+	e.legacyHost(t, done.host, true, false)
+
+	want := map[string][2]bool{f.pool.ID: {true, true}, bare.ID: {true, false}, g.pool.ID: {false, false}, done.pool.ID: {false, true}}
+	check := func(changes []PoolSettingsChange, applied bool) {
+		t.Helper()
+		seen := 0
+		for _, c := range changes {
+			w, ok := want[c.PoolID]
+			if !ok {
+				continue
+			}
+			seen++
+			if c.PoolID == done.pool.ID {
+				if !c.AlreadySet {
+					t.Errorf("pool set by hand: %+v, want AlreadySet", c)
+				}
+				continue
+			}
+			if c.AlreadySet != applied || c.RegistrationEnabled != w[0] || c.PasskeysEnabled != w[1] {
+				t.Errorf("pool %s: %+v, want registration %v passkeys %v (applied before: %v)", c.PoolID, c, w[0], w[1], applied)
+			}
+		}
+		if seen != len(want) {
+			t.Fatalf("changes = %+v", changes)
+		}
+	}
+
+	// A dry run writes nothing.
+	changes, err := e.MigratePoolSettings(e.ctx, false)
+	must(t, err)
+	check(changes, false)
+	var raw legacyHostAccess
+	must(t, e.get(e.ctx, e.config, key(pfxPool+f.pool.ID, skDetails), &raw))
+	if raw.RegistrationEnabled != nil {
+		t.Fatal("the dry run wrote the pool")
+	}
+
+	changes, err = e.MigratePoolSettings(e.ctx, true)
+	must(t, err)
+	check(changes, false)
+	for id, w := range want {
+		p, err := e.GetPool(e.ctx, id)
+		must(t, err)
+		if p.RegistrationEnabled != w[0] || p.PasskeysEnabled != w[1] {
+			t.Errorf("pool %s = %+v, want registration %v passkeys %v", id, p, w[0], w[1])
+		}
+	}
+
+	// Again: every pool has its settings now, and is left alone.
+	changes, err = e.MigratePoolSettings(e.ctx, true)
+	must(t, err)
+	check(changes, true)
+
+	// Saving a host drops the old attributes.
+	h, err := e.GetLoginHost(e.ctx, custom.Host)
+	must(t, err)
+	must(t, e.UpdateHostSettings(e.ctx, h))
+	raw = legacyHostAccess{}
+	must(t, e.get(e.ctx, e.config, key(pfxLoginHost+custom.Host, skDetails), &raw))
+	if raw.RegistrationEnabled != nil || raw.PasskeysEnabled != nil {
+		t.Fatalf("saved host still has %+v", raw)
 	}
 }

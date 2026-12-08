@@ -84,13 +84,13 @@ Two things differ from a deployment:
 
 ## 3. Turn on passkeys and create a user
 
-Passkeys are off on every login host until you turn them on, and `init` doesn't:
+Passkeys are off in a user pool until you turn them on, and `init` doesn't:
 
 ```sh
-dist/litelogin host update acme.litelogin.localhost --passkeys
+dist/litelogin pool update POOL_ID --passkeys
 ```
 
-The output ends with `passkeys_enabled  true`. Then create a user:
+The output shows `passkeys_enabled  true`. Then create a user:
 
 ```sh
 echo 'correct-horse-battery' | dist/litelogin user create \

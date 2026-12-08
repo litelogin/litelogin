@@ -243,7 +243,7 @@ func truncate(s string, n int) string {
 // ---- Registration ----
 
 func (s *Server) registerForm(w http.ResponseWriter, r *http.Request, t *tenant) {
-	if !t.Login.RegistrationEnabled {
+	if !t.Pool.RegistrationEnabled {
 		s.fail(w, r, t, errUnavailable)
 		return
 	}
@@ -254,7 +254,7 @@ func (s *Server) registerForm(w http.ResponseWriter, r *http.Request, t *tenant)
 // Whether or not the email is already registered, the response is the
 // same "check your email" page; the email says which case it was.
 func (s *Server) register(w http.ResponseWriter, r *http.Request, t *tenant) {
-	if !t.Login.RegistrationEnabled {
+	if !t.Pool.RegistrationEnabled {
 		s.fail(w, r, t, errUnavailable)
 		return
 	}

@@ -18,7 +18,7 @@ func TestUserPagesRender(t *testing.T) {
 		t.Fatal(err)
 	}
 	org := &admin.Org{ID: "org-1", Name: "Acme", DefaultHost: "acme.login.test"}
-	pool := &admin.Pool{ID: "pool-1", OrgID: "org-1", Name: "Customers", Status: "active", MFARequired: true, Version: 3}
+	pool := &admin.Pool{ID: "pool-1", OrgID: "org-1", Name: "Customers", Status: "active", MFARequired: true, PasskeysEnabled: true, Version: 3}
 	set := true
 	user := &admin.User{ID: "user-9", PoolID: "pool-1", Email: "grace@acme.test", Status: "active", PasswordSet: &set,
 		MFAEnabled: true, Version: 7}
@@ -68,10 +68,13 @@ func TestUserPagesRender(t *testing.T) {
 	pool.Description, pool.CreatedAt = "Acme's customers", "2026-11-30T10:00:00Z"
 	details := render("pool", pageData{Title: "x", Org: org, PoolPage: &poolView{Pool: pool, Org: org, Tabs: poolTabs, Form: formFromPool(pool)}})
 	for _, w := range []string{`data-copy="pool-1"`, `value="Acme&#39;s customers"`, `href="/pools/pool-1" aria-current="page"`, `href="/pools/pool-1/users"`,
-		`action="/pools/pool-1/settings"`, `name="version" value="3"`, `name="mfa_required" checked`, `href="/pools/pool-1?confirm=delete"`} {
+		`action="/pools/pool-1/settings"`, `name="version" value="3"`, `name="mfa_required" checked`, `name="passkeys" checked`, `href="/pools/pool-1?confirm=delete"`} {
 		if !strings.Contains(details, w) {
 			t.Errorf("pool details lack %q", w)
 		}
+	}
+	if strings.Contains(details, `name="registration" checked`) {
+		t.Error("pool details check registration, which is off")
 	}
 	list := &usersList{Query: "gr", Users: []admin.User{*user}, NextPage: "/pools/pool-1/users?cursor=x"}
 	users := render("pool", pageData{Title: "x", Org: org, PoolPage: &poolView{Pool: pool, Org: org, Tab: "users", Tabs: poolTabs, Users: list}})
@@ -115,7 +118,7 @@ func TestUserPagesRender(t *testing.T) {
 	if err := tmpls["pool"].ExecuteTemplate(&buf, "pool-status", pageData{Org: org}); err != nil {
 		t.Fatal(err)
 	}
-	if gone := buf.String(); strings.Contains(gone, "hx-trigger") || !strings.Contains(gone, `href="/orgs/org-1"`) {
+	if gone := buf.String(); strings.Contains(gone, "hx-trigger") || !strings.Contains(gone, `href="/orgs/org-1/pools"`) {
 		t.Errorf("deleted pool's status:\n%s", gone)
 	}
 
@@ -131,13 +134,16 @@ func TestUserPagesRender(t *testing.T) {
 		t.Error("the new user form still picks a pool")
 	}
 	newPool := render("pool_new", pageData{Title: "New user pool", Org: org, CSRF: "tok", Error: "Name is required.",
-		NewPool: &poolForm{Description: "Staff", MFARequired: true}})
-	for _, w := range []string{`action="/orgs/org-1/pools"`, `value="Staff"`, `name="mfa_required" checked`, "Name is required."} {
+		NewPool: &poolForm{Description: "Staff", MFARequired: true, Passkeys: true}})
+	for _, w := range []string{`action="/orgs/org-1/pools"`, `value="Staff"`, `name="mfa_required" checked`, `name="passkeys" checked`, "Name is required."} {
 		if !strings.Contains(newPool, w) {
 			t.Errorf("new pool form lacks %q", w)
 		}
 	}
-	orgPage := render("org", pageData{Title: "Acme", Org: org, Pools: []admin.Pool{*pool}})
+	if strings.Contains(newPool, `name="registration" checked`) {
+		t.Error("new pool form checks registration it was sent without")
+	}
+	orgPage := render("org", pageData{Title: "Acme", Org: org, OrgTab: "pools", Pools: []admin.Pool{*pool}})
 	for _, w := range []string{`href="/orgs/org-1/pools/new"`, `<a href="/pools/pool-1">Customers</a>`} {
 		if !strings.Contains(orgPage, w) {
 			t.Errorf("org page lacks %q", w)

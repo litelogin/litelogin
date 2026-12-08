@@ -207,11 +207,12 @@ func TestResourceLifecycle(t *testing.T) {
 	// Pools.
 	var p admin.Pool
 	e.json(&p, "", "pool", "create", "--org", org, "--name", "Staff", "--require-email-verified")
-	if !p.RequireEmailVerified {
+	if !p.RequireEmailVerified || !p.RegistrationEnabled || p.PasskeysEnabled {
 		t.Fatalf("pool create: %+v", p)
 	}
-	e.json(&p, "", "pool", "update", p.ID, "--require-email-verified=false", "--name", "Employees")
-	if p.RequireEmailVerified || p.Name != "Employees" {
+	e.json(&p, "", "pool", "update", p.ID, "--require-email-verified=false", "--name", "Employees",
+		"--registration=false", "--passkeys")
+	if p.RequireEmailVerified || p.Name != "Employees" || p.RegistrationEnabled || !p.PasskeysEnabled {
 		t.Fatalf("pool update: %+v", p)
 	}
 	if out := e.run("", "pool", "list", "--org", org); !strings.Contains(out, "Employees") || !strings.Contains(out, "Default") {
@@ -268,14 +269,15 @@ func TestResourceLifecycle(t *testing.T) {
 
 	// Hosts: the org's default host, and a custom one.
 	var h admin.Host
-	e.json(&h, "", "host", "update", defaultHost, "--registration=false", "--session-ttl", "3600",
-		"--session-idle-ttl", "600")
-	if h.RegistrationEnabled || h.SessionTTL != 3600 || h.Version != 2 {
+	e.json(&h, "", "host", "update", defaultHost, "--session-ttl", "3600", "--session-idle-ttl", "600")
+	if h.SessionTTL != 3600 || h.Version != 2 {
 		t.Fatalf("host update: %+v", h)
 	}
+	if _, errOut, code := e.try("", "host", "update", defaultHost, "--registration=false"); code == 0 {
+		t.Fatalf("host update --registration: registration is the pool's: %q", errOut)
+	}
 	e.json(&h, "", "host", "add", "--org", org, "Login.Acme.com")
-	if h.Host != "login.acme.com" || h.Status != store.HostPending || h.Type != store.HostTypeCustom || h.UserPoolID != pool ||
-		!h.RegistrationEnabled {
+	if h.Host != "login.acme.com" || h.Status != store.HostPending || h.Type != store.HostTypeCustom || h.UserPoolID != pool {
 		t.Fatalf("host add: %+v", h)
 	}
 	e.json(&h, "", "host", "status", "login.acme.com")

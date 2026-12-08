@@ -72,8 +72,8 @@ func newHarness(t *testing.T) *harness {
 	ctx := context.Background()
 	h := &harness{st: newStore(t, endpoint)}
 	h.org = &store.Org{ID: crypto.NewID(), Name: "E2E"}
-	h.pool = &store.Pool{ID: crypto.NewID(), Name: "Default"}
-	host := &store.LoginHost{Host: loginHost, HostSettings: store.HostSettings{RegistrationEnabled: true, SessionTTL: 3600, SessionIdleTTL: 600}}
+	h.pool = &store.Pool{ID: crypto.NewID(), Name: "Default", RegistrationEnabled: true}
+	host := &store.LoginHost{Host: loginHost, HostSettings: store.HostSettings{SessionTTL: 3600, SessionIdleTTL: 600}}
 	if err := h.st.CreateOrgWithHost(ctx, h.org, h.pool, host); err != nil {
 		t.Fatal(err)
 	}

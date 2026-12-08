@@ -101,7 +101,7 @@ func (e *testEnv) newPool(t *testing.T, orgID string) *Pool {
 }
 
 func testHostSettings() HostSettings {
-	return HostSettings{RegistrationEnabled: true, SessionTTL: 604800, SessionIdleTTL: 86400}
+	return HostSettings{SessionTTL: 604800, SessionIdleTTL: 86400}
 }
 
 // newCustomHost adds a pending custom host to an org, on a pool.

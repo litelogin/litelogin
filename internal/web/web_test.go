@@ -101,9 +101,9 @@ func newEnvWith(t *testing.T, requireVerified bool, opts envOptions) *env {
 	st := store.New(db, configTable, sessionTable)
 
 	org := &store.Org{ID: crypto.NewID(), Name: "Acme Portal"}
-	pool := &store.Pool{ID: crypto.NewID(), Name: "Default", RequireEmailVerified: requireVerified}
+	pool := &store.Pool{ID: crypto.NewID(), Name: "Default", RequireEmailVerified: requireVerified, RegistrationEnabled: true}
 	host := &store.LoginHost{Host: loginHost, HostSettings: store.HostSettings{
-		RegistrationEnabled: true, SessionTTL: 604800, SessionIdleTTL: 86400,
+		SessionTTL: 604800, SessionIdleTTL: 86400,
 	}}
 	if err := st.CreateOrgWithHost(ctx, org, pool, host); err != nil {
 		t.Fatal(err)
@@ -183,6 +183,19 @@ func (e *env) updateHost(change func(*store.LoginHost)) {
 	}
 	change(h)
 	if err := e.st.UpdateHostSettings(context.Background(), h); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// updatePool changes the env's pool's settings.
+func (e *env) updatePool(change func(*store.Pool)) {
+	e.t.Helper()
+	p, err := e.st.GetPool(context.Background(), e.pool.ID)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	change(p)
+	if err := e.st.UpdatePool(context.Background(), p); err != nil {
 		e.t.Fatal(err)
 	}
 }
@@ -475,7 +488,7 @@ func TestUnknownHost(t *testing.T) {
 func TestRegistrationDisabled(t *testing.T) {
 	e := newEnv(t, false)
 	ctx := context.Background()
-	e.updateHost(func(h *store.LoginHost) { h.RegistrationEnabled = false })
+	e.updatePool(func(p *store.Pool) { p.RegistrationEnabled = false })
 	// A fresh server: the cache would otherwise serve the old host.
 	ws := &web.Server{Store: e.st, Config: configcache.New(e.st, 0), Hasher: crypto.NewPasswordHasher(crypto.DefaultArgon2Params), Email: e.mail}
 	rec := httptest.NewRecorder()

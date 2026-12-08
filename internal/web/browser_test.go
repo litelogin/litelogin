@@ -31,9 +31,9 @@ func (e *env) serveOnLocalhost() string {
 	e.t.Helper()
 	ctx := context.Background()
 	org := &store.Org{ID: crypto.NewID(), Name: "Passkey Portal"}
-	pool := &store.Pool{ID: crypto.NewID(), Name: "Default"}
+	pool := &store.Pool{ID: crypto.NewID(), Name: "Default", RegistrationEnabled: true, PasskeysEnabled: true}
 	host := &store.LoginHost{Host: browserHost, HostSettings: store.HostSettings{
-		RegistrationEnabled: true, PasskeysEnabled: true, SessionTTL: 3600, SessionIdleTTL: 3600,
+		SessionTTL: 3600, SessionIdleTTL: 3600,
 	}}
 	if err := e.st.CreateOrgWithHost(ctx, org, pool, host); err != nil {
 		e.t.Fatal(err)

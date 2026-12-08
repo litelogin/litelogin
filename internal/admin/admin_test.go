@@ -262,8 +262,11 @@ func TestOrgETagAndIfMatch(t *testing.T) {
 		t.Fatalf("create org: %s %v", res.raw, res.hdr)
 	}
 	h := r.store.hosts["acme.litelogin.test"]
-	if h.OrgID != id || h.PoolID != res.body["default_pool_id"] || !h.RegistrationEnabled || h.SessionTTL != 604800 {
+	if h.OrgID != id || h.PoolID != res.body["default_pool_id"] || h.SessionTTL != 604800 {
 		t.Fatalf("default host: %+v", h)
+	}
+	if p := r.store.pools[h.PoolID]; p.Name != "Default" || !p.RegistrationEnabled || p.PasskeysEnabled {
+		t.Fatalf("default pool: %+v", p)
 	}
 	res = r.call("GET", "/v1/orgs/"+id, "")
 	if res.hdr.Get("ETag") != `"1"` || res.hdr.Get("Cache-Control") != "no-store" {
@@ -302,8 +305,12 @@ func TestCreateOrgDefaultHost(t *testing.T) {
 		{`{"name":"y","host_settings":{"session_ttl":3600,"session_idle_ttl":7200}}`, 400},
 		{`{"name":"y","host_settings":{"session_ttl":10}}`, 400},
 		{`{"name":"y","host_settings":{"theme":{"brand_name":"Y"}}}`, 400},
-		{`{"name":"y","host_settings":{"registration_enabled":false}}`, 201},
+		{`{"name":"y","host_settings":{"session_ttl":3600,"session_idle_ttl":600}}`, 201},
 		{`{"name":"z","host_settings":{"session_ttl_typo":1}}`, 400},
+		// Registration and passkeys are the pool's.
+		{`{"name":"z","host_settings":{"registration_enabled":false}}`, 400},
+		{`{"name":"p","pool_settings":{"registration_enabled":false,"passkeys_enabled":true,"mfa_required":true}}`, 201},
+		{`{"name":"q","pool_settings":{"name":""}}`, 400},
 	} {
 		if res := r.call("POST", "/v1/orgs", tc.body); res.code != tc.want {
 			t.Errorf("%s: %d, want %d: %s", tc.body, res.code, tc.want, res.raw)
@@ -312,8 +319,12 @@ func TestCreateOrgDefaultHost(t *testing.T) {
 	if h := r.store.hosts["login-1.litelogin.test"]; h.OrgID == "" {
 		t.Error("host_label isn't lowercased")
 	}
-	if h := r.store.hosts["y.litelogin.test"]; h.RegistrationEnabled || h.SessionTTL != 604800 {
+	if h := r.store.hosts["y.litelogin.test"]; h.SessionTTL != 3600 {
 		t.Errorf("host_settings not applied: %+v", h)
+	}
+	h := r.store.hosts["p.litelogin.test"]
+	if p := r.store.pools[h.PoolID]; p.Name != "Default" || p.RegistrationEnabled || !p.PasskeysEnabled || !p.MFARequired {
+		t.Errorf("pool_settings not applied: %+v", p)
 	}
 }
 

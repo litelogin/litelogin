@@ -60,6 +60,13 @@ type Pool struct {
 	Description          string `dynamodbav:"description,omitempty"`
 	Status               string `dynamodbav:"status"`
 	RequireEmailVerified bool   `dynamodbav:"require_email_verified"`
+	// RegistrationEnabled: anyone can create an account on the sign-in
+	// pages of the pool's login hosts, or with an identity provider.
+	// Otherwise only admins add users.
+	RegistrationEnabled bool `dynamodbav:"registration_enabled"`
+	// PasskeysEnabled: users can add passkeys and sign in with them. A
+	// passkey works only on the login host it was added on.
+	PasskeysEnabled bool `dynamodbav:"passkeys_enabled"`
 	// MFARequired: every user of the pool signs in with a second factor,
 	// a passkey or a password and an authenticator app.
 	MFARequired bool  `dynamodbav:"mfa_required,omitempty"`
@@ -76,7 +83,7 @@ type poolItem struct {
 
 // Client is an OAuth client: CLIENT#{client} / DETAILS. A client is on one
 // or more login hosts of its org (HostCount), all in its user pool; the
-// host's settings (theme, registration, sessions) apply to it there.
+// host's settings (identity providers, sessions) apply to it there.
 type Client struct {
 	ID                      string   `dynamodbav:"-"`
 	OrgID                   string   `dynamodbav:"org_id"`
@@ -330,9 +337,8 @@ func (s *Store) ListPools(ctx context.Context, orgID string) ([]Pool, error) {
 	return pools, nil
 }
 
-// UpdatePool saves a pool's name, description, require_email_verified and
-// mfa_required,
-// if its version is still pool.Version. On success, pool holds the saved
+// UpdatePool saves a pool's name, description and sign-in settings, if its
+// version is still pool.Version. On success, pool holds the saved
 // values, including the new version.
 func (s *Store) UpdatePool(ctx context.Context, pool *Pool) error {
 	var it poolItem
@@ -340,6 +346,8 @@ func (s *Store) UpdatePool(ctx context.Context, pool *Pool) error {
 		"name":                   avS(pool.Name),
 		"description":            avS(pool.Description),
 		"require_email_verified": avB(pool.RequireEmailVerified),
+		"registration_enabled":   avB(pool.RegistrationEnabled),
+		"passkeys_enabled":       avB(pool.PasskeysEnabled),
 		"mfa_required":           avB(pool.MFARequired),
 	}, &it)
 	if err != nil {

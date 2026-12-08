@@ -108,7 +108,7 @@ func TestSharedHostSSO(t *testing.T) {
 	// Taken off the host, a client can't use it: not to sign in, redeem or
 	// call /userinfo.
 	other := &store.LoginHost{Host: "other.litelogin.test", OrgID: e.pool.OrgID, PoolID: e.pool.ID, Type: store.HostTypeCustom,
-		HostSettings: store.HostSettings{RegistrationEnabled: true, SessionTTL: 3600, SessionIdleTTL: 600}}
+		HostSettings: store.HostSettings{SessionTTL: 3600, SessionIdleTTL: 600}}
 	if err := e.st.CreateHost(ctx, other); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestHostSettings(t *testing.T) {
 	e := newEnv(t, false)
 	p := e.browser().get("/login")
 	expect(t, p, 200, "Create an account")
-	e.updateHost(func(h *store.LoginHost) { h.RegistrationEnabled = false })
+	e.updatePool(func(p *store.Pool) { p.RegistrationEnabled = false })
 	p = e.browser().get("/login")
 	expect(t, p, 200, "Acme Portal")
 	if strings.Contains(p.body, "Create an account") {

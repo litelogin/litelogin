@@ -223,6 +223,8 @@ button:disabled { opacity: .5; cursor: not-allowed; filter: none; transform: non
 main .tabs a { padding: 8px 0; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; opacity: 1; }
 main .tabs a:hover { color: var(--text); }
 main .tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--field-active); font-weight: 600; }
+.tabs .count { display: inline-block; min-width: 1.5em; padding: 0 6px; margin-left: 4px; border-radius: 999px;
+  background: var(--panel); color: var(--muted); font-size: .8rem; font-weight: 400; text-align: center; }
 
 /* ---- Messages ---- */
 .notice, .error, .conflict, .secret { padding: 10px 14px; border-radius: calc(var(--radius) * 1.25); margin: 0 0 16px; }
@@ -237,6 +239,10 @@ main .tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var
 .stack > p { margin: 0; }
 .stack label { display: grid; gap: 6px; font-size: .85rem; font-weight: 500; color: var(--muted); }
 .stack label.check, label.check { display: flex; align-items: baseline; gap: 8px; font-size: .95rem; font-weight: 400; color: var(--text); }
+/* With a hint: the checkbox, its label, and the hint on a line of its own
+   below. A label of several parts (no hint) stays on one flex line. */
+label.check:has(> .hint) { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; row-gap: 2px; }
+label.check > .hint { grid-column: 2; }
 input:not([type=checkbox]):not([type=radio]), select, textarea {
   font: inherit;
   font-size: .95rem;
@@ -281,6 +287,7 @@ dialog.confirm h2 { margin-top: 0; }
 dialog.confirm form:not(.stack) { display: flex; align-items: center; gap: 16px; margin: 16px 0 0; }
 .danger-zone h2 { color: var(--bad); }
 .danger-zone h2:first-child { margin-top: 0; }
+.danger-zone { margin-top: 40px; padding-top: 8px; border-top: 1px solid var(--line); }
 
 /* Sign-in errors and the signed-out page: the login's narrow card. */
 main:not(.app):has(> .message) { width: calc(100% - 32px); max-width: 440px; margin-top: 10vh; padding-bottom: 32px; }

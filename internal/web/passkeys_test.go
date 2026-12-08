@@ -198,7 +198,7 @@ func expectAnswer(t *testing.T, a answer, status int, key, contains string) {
 }
 
 func (e *env) enablePasskeys() {
-	e.updateHost(func(h *store.LoginHost) { h.PasskeysEnabled = true })
+	e.updatePool(func(p *store.Pool) { p.PasskeysEnabled = true })
 }
 
 // addPasskey adds a's passkey in b, which is signed in.
@@ -394,7 +394,7 @@ func TestPasskeySignInRefusals(t *testing.T) {
 	}
 
 	// With passkeys turned off, the endpoints and the script are gone.
-	e.updateHost(func(h *store.LoginHost) { h.PasskeysEnabled = false })
+	e.updatePool(func(p *store.Pool) { p.PasskeysEnabled = false })
 	expectAnswer(t, e.browser().ceremony("/login", "/passkey/login/options", url.Values{}), http.StatusNotFound, "error", "")
 	p := e.browser().get("/login")
 	if strings.Contains(p.body, "<script") || strings.Contains(p.header.Get("Content-Security-Policy"), "script-src") {
