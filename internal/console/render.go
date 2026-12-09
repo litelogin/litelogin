@@ -168,14 +168,19 @@ type pageData struct {
 	Keys   *keysPage
 	Admins *adminsPage
 
-	// OrgTab is the org page's tab, of OrgTabs.
+	// OrgTab is the org page's section: "" (Applications), pools, hosts
+	// or settings.
 	OrgTab     string
-	OrgTabs    []orgTab
 	OrgEdit    *orgEdit
 	NewOrg     *orgForm
 	HostDomain string
 	User       *userView
 	NewUser    *userForm
+	// UserList is an org's Users page.
+	UserList *orgUsersView
+
+	// Nav is the sidebar, set by render on whole pages.
+	Nav *navView
 
 	// Set by render.
 	Admin      *adminView
@@ -225,6 +230,9 @@ func (s *Server) renderBlock(w http.ResponseWriter, r *http.Request, v *viewer, 
 		d.Admin = &adminView{Email: v.user.Email}
 		d.CSRF = ensureCSRF(w, r)
 		d.AccountURL = strings.TrimSuffix(s.Issuer, "/") + "/account"
+		if block == "layout" {
+			d.Nav = s.nav(w, r, v, name, &d)
+		}
 	}
 	var buf bytes.Buffer
 	if err := tmpl.ExecuteTemplate(&buf, block, d); err != nil {

@@ -3,15 +3,16 @@ package console
 import (
 	"bytes"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/litelogin/litelogin/internal/admin"
 )
 
-// TestUserPagesRender renders every user tab, with each dialog, both of a
-// pool's tabs, the new-user and new-pool forms and the org page's pools, so a template mistake fails here and not
-// in a browser.
+// TestUserPagesRender renders every user tab, with each dialog, a pool's
+// details, the org's Users page, the new-user and new-pool forms and the
+// org's pools, so a template mistake fails here and not in a browser.
 func TestUserPagesRender(t *testing.T) {
 	tmpls, err := loadPages()
 	if err != nil {
@@ -67,7 +68,7 @@ func TestUserPagesRender(t *testing.T) {
 	}
 	pool.Description, pool.CreatedAt = "Acme's customers", "2026-11-30T10:00:00Z"
 	details := render("pool", pageData{Title: "x", Org: org, PoolPage: &poolView{Pool: pool, Org: org, Tabs: poolTabs, Form: formFromPool(pool)}})
-	for _, w := range []string{`data-copy="pool-1"`, `value="Acme&#39;s customers"`, `href="/pools/pool-1" aria-current="page"`, `href="/pools/pool-1/users"`,
+	for _, w := range []string{`data-copy="pool-1"`, `value="Acme&#39;s customers"`, `href="/pools/pool-1" aria-current="page"`, `href="/orgs/org-1/users?pool=pool-1"`,
 		`action="/pools/pool-1/settings"`, `name="version" value="3"`, `name="mfa_required" checked`, `name="passkeys" checked`, `href="/pools/pool-1?confirm=delete"`} {
 		if !strings.Contains(details, w) {
 			t.Errorf("pool details lack %q", w)
@@ -76,16 +77,36 @@ func TestUserPagesRender(t *testing.T) {
 	if strings.Contains(details, `name="registration" checked`) {
 		t.Error("pool details check registration, which is off")
 	}
-	list := &usersList{Query: "gr", Users: []admin.User{*user}, NextPage: "/pools/pool-1/users?cursor=x"}
-	users := render("pool", pageData{Title: "x", Org: org, PoolPage: &poolView{Pool: pool, Org: org, Tab: "users", Tabs: poolTabs, Users: list}})
-	for _, w := range []string{`href="/users/user-9"`, `action="/pools/pool-1/users"`, `name="q" value="gr"`, "Next page",
-		`href="/pools/pool-1/users/new"`, `href="/pools/pool-1/users" aria-current="page"`} {
-		if !strings.Contains(users, w) {
-			t.Errorf("pool users tab lacks %q", w)
+	if strings.Contains(details, `href="/pools/pool-1/users"`) {
+		t.Error("the pool still has a Users tab")
+	}
+
+	// The org's Users page: one pool, or a choice of pools.
+	staff := admin.Pool{ID: "pool-2", OrgID: "org-1", Name: "Staff", Status: "active"}
+	one := render("users", pageData{Title: "x", Org: org, UserList: &orgUsersView{Pool: pool, Query: "gr",
+		Users: []admin.User{*user}, NextPage: "/orgs/org-1/users?cursor=x&pool=pool-1"}})
+	for _, w := range []string{"<h1>Users</h1>", `href="/users/user-9"`, `action="/orgs/org-1/users"`, `name="pool" value="pool-1"`,
+		`name="q" value="gr"`, "Next page", `href="/pools/pool-1/users/new"`} {
+		if !strings.Contains(one, w) {
+			t.Errorf("users page lacks %q", w)
 		}
 	}
-	if strings.Contains(details, "/users/user-9") || strings.Contains(users, "data-copy") {
-		t.Error("a pool tab shows the other tab's content")
+	if strings.Contains(one, "<select") {
+		t.Error("the users page offers a choice of one pool")
+	}
+	two := render("users", pageData{Title: "x", Org: org, UserList: &orgUsersView{Pool: &staff, Pools: []admin.Pool{*pool, staff}}})
+	for _, w := range []string{`<select name="pool" data-autosubmit>`, `<option value="pool-2" selected>Staff</option>`,
+		`href="/pools/pool-2/users/new"`, "Staff has no users yet."} {
+		if !strings.Contains(two, w) {
+			t.Errorf("users page with two pools lacks %q", w)
+		}
+	}
+	if none := render("users", pageData{Title: "x", Org: org, UserList: &orgUsersView{}}); !strings.Contains(none, `href="/orgs/org-1/pools/new"`) ||
+		strings.Contains(none, "New user") {
+		t.Errorf("users page without pools:\n%s", none)
+	}
+	if got := usersPath("org-1", "pool-1", url.Values{"q": {"gr"}, "cursor": {""}, "pool": {"other"}}); got != "/orgs/org-1/users?pool=pool-1&q=gr" {
+		t.Errorf("usersPath = %q", got)
 	}
 
 	if strings.Contains(details, "hx-trigger") || strings.Contains(details, "<dialog") {

@@ -1,6 +1,6 @@
 {{define "content"}}
 {{with .User}}
-<p class="crumbs"><a href="/orgs">Orgs</a> / <a href="/orgs/{{.Org.ID}}">{{.Org.Name}}</a> / <a href="/pools/{{.Pool.ID}}/users">{{.Pool.Name}}</a></p>
+<p class="crumbs"><a href="/orgs/{{.Org.ID}}/users?pool={{.Pool.ID}}">Users</a></p>
 <h1>{{.Email}} <span class="status status-{{.Status}}">{{.Status}}</span></h1>
 <nav class="tabs" aria-label="User">
   {{$id := .ID}}{{$tab := .Tab}}
@@ -184,7 +184,7 @@
 </section>
 {{if eq .Confirm "disable"}}
 <dialog open class="confirm" aria-labelledby="disable-title">
-  <h2 id="disable-title">Disable {{.Email}}?</h2>
+  <h2 id="disable-title">Disable {{.Email}} in {{.Org.Name}}?</h2>
   <p>They're signed out everywhere at once{{if .Self}}, and so are you: you can't use the console until another admin enables you{{end}}.</p>
   <form method="post" action="/users/{{.ID}}/status">
     <input type="hidden" name="csrf" value="{{$csrf}}">
@@ -196,7 +196,7 @@
 {{end}}
 {{if eq .Confirm "delete"}}
 <dialog open class="confirm" aria-labelledby="delete-title">
-  <h2 id="delete-title">Delete {{.Email}}?</h2>
+  <h2 id="delete-title">Delete {{.Email}} from {{.Org.Name}}?</h2>
   <p>This can't be undone{{if .Self}}, and you lose access to the console{{end}}. Type the user's email, <code>{{.Email}}</code>, to delete them.</p>
   <form method="post" action="/users/{{.ID}}/delete" class="stack">
     <input type="hidden" name="csrf" value="{{$csrf}}">

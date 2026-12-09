@@ -1,6 +1,6 @@
 {{define "content"}}
 {{with .PoolPage}}
-<p class="crumbs"><a href="/orgs">Orgs</a> / <a href="/orgs/{{.Org.ID}}">{{.Org.Name}}</a> / <a href="/orgs/{{.Org.ID}}/pools">User pools</a></p>
+<p class="crumbs"><a href="/orgs/{{.Org.ID}}/pools">User pools</a></p>
 <h1>{{.Name}} <span class="status status-{{.Status}}">{{.Status}}</span></h1>
 <nav class="tabs" aria-label="User pool">
   {{$id := .ID}}{{$tab := .Tab}}
@@ -15,6 +15,7 @@
 {{template "pool-status" $}}
 <dl class="facts">
   <dt>Pool ID</dt><dd><code>{{.ID}}</code> <button type="button" class="copy link" data-copy="{{.ID}}">Copy</button></dd>
+  <dt>Users</dt><dd><a href="/orgs/{{.Org.ID}}/users?pool={{.ID}}">See the pool's users</a></dd>
   <dt>Created</dt><dd>{{.CreatedAt}}</dd>
   {{if .UpdatedAt}}<dt>Updated</dt><dd>{{.UpdatedAt}}</dd>{{end}}
 </dl>
@@ -62,7 +63,7 @@
 </section>
 {{if eq .Confirm "delete"}}
 <dialog open class="confirm" aria-labelledby="delete-title">
-  <h2 id="delete-title">Delete {{.Name}}?</h2>
+  <h2 id="delete-title">Delete {{.Name}} from {{.Org.Name}}?</h2>
   <p>All of its users are deleted. This can't be undone. Type the pool's name, <code>{{.Name}}</code>, to delete it.</p>
   <form method="post" action="/pools/{{.ID}}/delete" class="stack">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -70,37 +71,6 @@
     <p><button type="submit" class="button danger">Delete pool</button> <a href="/pools/{{.ID}}">Cancel</a></p>
   </form>
 </dialog>
-{{end}}
-{{end}}
-{{end}}
-
-{{if eq .Tab "users"}}
-{{$pool := .}}
-{{with .Users}}
-<div class="toolbar">
-  <form method="get" action="/pools/{{$pool.ID}}/users" class="inline" role="search">
-    <input type="search" name="q" value="{{.Query}}" placeholder="Email starts with…" aria-label="Email starts with">
-    <button type="submit" class="button">Search</button>
-  </form>
-  {{if eq $pool.Status "active"}}<a class="button" href="/pools/{{$pool.ID}}/users/new">New user</a>{{end}}
-</div>
-{{if .Users}}
-<table>
-  <thead><tr><th>Email</th><th>Email verified</th><th>Status</th><th>Created</th></tr></thead>
-  <tbody>
-  {{range .Users}}<tr>
-    <td><a href="/users/{{.ID}}">{{.Email}}</a></td>
-    <td>{{if .EmailVerified}}Yes{{else}}No{{end}}</td>
-    <td><span class="status status-{{.Status}}">{{.Status}}</span></td>
-    <td>{{.CreatedAt}}</td>
-  </tr>{{end}}
-  </tbody>
-</table>
-{{if .NextPage}}<p><a href="{{.NextPage}}">Next page</a></p>{{end}}
-{{else if .Query}}
-<p class="empty">No user's email starts with <code>{{.Query}}</code>.</p>
-{{else}}
-<p class="empty">The pool has no users yet.</p>
 {{end}}
 {{end}}
 {{end}}
@@ -154,7 +124,7 @@
 {{else}}<div id="pool-status"></div>{{end}}
 {{else}}
 <div id="pool-status" class="notice" role="status">
-  <p>The pool and its users were deleted.{{with $.Org}} <a href="/orgs/{{.ID}}/pools">Back to {{.Name}}</a>{{end}}</p>
+  <p>The pool and its users were deleted.{{with $.Org}} <a href="/orgs/{{.ID}}/pools">Back to user pools</a>{{end}}</p>
 </div>
 {{end}}
 {{end}}

@@ -12,27 +12,21 @@ import (
 	"github.com/litelogin/litelogin/internal/store"
 )
 
-// Org pages: the list of orgs, a form to create one, and an org's page,
-// with four tabs, each a page of its own:
+// Org pages: the list of orgs, a form to create one, and an org's
+// sections, each a page of its own that the sidebar links to (nav.go):
 //
 //	/orgs/{org}           Applications
+//	/orgs/{org}/users     Users (users.go)
 //	/orgs/{org}/pools     User pools
 //	/orgs/{org}/hosts     Login hosts
 //	/orgs/{org}/settings  Name and description, and a Danger zone
 //	                      (suspend or reactivate)
 
-// orgTab is one of the org page's tabs. The lists' tabs show how many
-// each has.
-type orgTab struct {
-	Slug, Name string
-	Count      int
-	Counted    bool
-}
-
-var orgTabSlugs = []clientTab{{"", "Applications"}, {"pools", "User pools"}, {"hosts", "Login hosts"}, {"settings", "Settings"}}
+// orgSections are the org's sections that org shows, by their path.
+var orgSections = []clientTab{{"", "Applications"}, {"pools", "User pools"}, {"hosts", "Login hosts"}, {"settings", "Settings"}}
 
 func validOrgTab(slug string) bool {
-	return slices.ContainsFunc(orgTabSlugs, func(t clientTab) bool { return t.Slug == slug })
+	return slices.ContainsFunc(orgSections, func(t clientTab) bool { return t.Slug == slug })
 }
 
 // orgs lists every org, a page at a time.
@@ -67,37 +61,32 @@ type orgForm struct {
 	Version                      int64
 }
 
-// loadOrgPage reads what a tab of the org page shows. Every tab reads the
-// three lists, for the counts on the tabs.
+// loadOrgPage reads what one of an org's sections shows, and only that.
 func (s *Server) loadOrgPage(ctx context.Context, p admin.Principal, id, tab string) (pageData, error) {
 	org, err := s.Service.GetOrg(ctx, p, id)
 	if err != nil {
 		return pageData{}, err
 	}
-	d := pageData{Title: org.Name, Org: org, OrgTab: tab, OrgEdit: &orgEdit{
-		Form: orgForm{Name: org.Name, Description: org.Description, Version: org.Version},
-	}}
-	if d.Pools, err = s.Service.ListPools(ctx, p, id); err != nil {
-		return d, err
-	}
-	if d.Clients, err = s.Service.ListClients(ctx, p, id); err != nil {
-		return d, err
-	}
-	if d.Hosts, err = s.Service.ListOrgHosts(ctx, p, id); err != nil {
-		return d, err
-	}
-	if d.OrgEdit.System, err = s.isConsoleOrg(ctx, p, id); err != nil {
-		return d, err
-	}
-	counts := map[string]int{"": len(d.Clients), "pools": len(d.Pools), "hosts": len(d.Hosts)}
-	for _, t := range orgTabSlugs {
-		n, counted := counts[t.Slug]
-		d.OrgTabs = append(d.OrgTabs, orgTab{Slug: t.Slug, Name: t.Name, Count: n, Counted: counted})
-		if t.Slug == tab && tab != "" {
+	d := pageData{Org: org, OrgTab: tab}
+	for _, t := range orgSections {
+		if t.Slug == tab {
 			d.Title = t.Name + " · " + org.Name
 		}
 	}
-	return d, nil
+	switch tab {
+	case "":
+		d.Clients, err = s.Service.ListClients(ctx, p, id)
+	case "pools":
+		d.Pools, err = s.Service.ListPools(ctx, p, id)
+	case "hosts":
+		if d.Hosts, err = s.Service.ListOrgHosts(ctx, p, id); err == nil {
+			d.Pools, err = s.Service.ListPools(ctx, p, id)
+		}
+	case "settings":
+		d.OrgEdit = &orgEdit{Form: orgForm{Name: org.Name, Description: org.Description, Version: org.Version}}
+		d.OrgEdit.System, err = s.isConsoleOrg(ctx, p, id)
+	}
+	return d, err
 }
 
 // isConsoleOrg reports whether an org is the console's own: the org of

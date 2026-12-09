@@ -3,6 +3,7 @@ package console
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,14 +12,91 @@ import (
 	"github.com/litelogin/litelogin/internal/store"
 )
 
-// User pages. A pool's users are listed on its Users tab (pools.go). Each
-// user has tabs, every one a page of its own:
+// User pages. An org's users are listed on its Users page, one pool at a
+// time:
+//
+//	/orgs/{org}/users?pool={pool}&q={email prefix}
+//
+// Each user has tabs, every one a page of its own:
 //
 //	/users/{user}             Profile
 //	/users/{user}/security    Security: password, two-factor, passkeys
 //	/users/{user}/identities  Linked accounts
 //	/users/{user}/sessions    Sessions
 //	/users/{user}/danger      Danger zone
+
+// orgUsersView is an org's Users page: one pool's users, optionally only
+// those whose email starts with Query.
+type orgUsersView struct {
+	// Pool is the pool shown, or nil if the org has none. Pools are the
+	// pools to choose from, when there's more than one.
+	Pool     *admin.Pool
+	Pools    []admin.Pool
+	Query    string
+	Users    []admin.User
+	NextPage string
+}
+
+// orgUsers lists an org's users. It shows the pool asked for, or else the
+// org's first active pool: most orgs have just their default pool, and
+// then there's nothing to choose.
+func (s *Server) orgUsers(w http.ResponseWriter, r *http.Request, v *viewer) {
+	ctx, p, q := r.Context(), v.principal(), r.URL.Query()
+	org, err := s.Service.GetOrg(ctx, p, r.PathValue("org"))
+	if err != nil {
+		s.fail(w, r, v, err)
+		return
+	}
+	pools, err := s.Service.ListPools(ctx, p, org.ID)
+	if err != nil {
+		s.fail(w, r, v, err)
+		return
+	}
+	uv := &orgUsersView{Query: strings.TrimSpace(q.Get("q"))}
+	if k := slices.IndexFunc(pools, func(x admin.Pool) bool { return x.ID == q.Get("pool") }); k >= 0 {
+		uv.Pool = &pools[k]
+	} else if k := slices.IndexFunc(pools, func(x admin.Pool) bool { return x.Status == store.PoolActive }); k >= 0 {
+		uv.Pool = &pools[k]
+	} else if len(pools) > 0 {
+		uv.Pool = &pools[0]
+	}
+	if len(pools) > 1 {
+		uv.Pools = pools
+	}
+	d := pageData{Title: "Users · " + org.Name, Org: org, UserList: uv}
+	// The notice is fixed text: a link can't make the page say anything
+	// else.
+	if q.Get("deleted") == "user" {
+		d.Notice = "The user was deleted."
+	}
+	if uv.Pool != nil {
+		page, err := s.Service.ListUsers(ctx, p, uv.Pool.ID, admin.ListUsersOptions{
+			ListOptions: admin.ListOptions{Cursor: q.Get("cursor")}, EmailPrefix: uv.Query,
+		})
+		if err != nil {
+			s.fail(w, r, v, err)
+			return
+		}
+		uv.Users = page.Items
+		if page.NextCursor != "" {
+			uv.NextPage = usersPath(org.ID, uv.Pool.ID, url.Values{"cursor": {page.NextCursor}, "q": {uv.Query}})
+		}
+	}
+	s.render(w, r, v, http.StatusOK, "users", d)
+}
+
+// usersPath is an org's Users page showing a pool, with the query's
+// non-empty values.
+func usersPath(orgID, poolID string, q url.Values) string {
+	out := url.Values{}
+	for k, vs := range q {
+		if len(vs) > 0 && vs[0] != "" {
+			out.Set(k, vs[0])
+		}
+	}
+	out.Set("pool", poolID)
+	return "/orgs/" + url.PathEscape(orgID) + "/users?" + out.Encode()
+}
 
 // userTabs are a user's tabs, as clientTab is for applications.
 var userTabs = []clientTab{
@@ -308,9 +386,14 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request, v *viewer) {
 			func(uv *userView) { uv.Confirm = "delete" })
 		return
 	}
+	pool, err := s.Service.GetPool(ctx, p, u.PoolID)
+	if err != nil {
+		s.fail(w, r, v, err)
+		return
+	}
 	if err := s.Service.DeleteUser(ctx, p, id); err != nil {
 		s.failUser(w, r, v, "danger", err)
 		return
 	}
-	seeOther(w, r, "/pools/"+u.PoolID+"/users?deleted=user")
+	seeOther(w, r, usersPath(pool.OrgID, pool.ID, url.Values{"deleted": {"user"}}))
 }

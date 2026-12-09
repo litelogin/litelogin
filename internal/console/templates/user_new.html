@@ -1,5 +1,5 @@
 {{define "content"}}
-<p class="crumbs"><a href="/orgs">Orgs</a> / <a href="/orgs/{{.Org.ID}}">{{.Org.Name}}</a> / <a href="/pools/{{.PoolPage.ID}}/users">{{.PoolPage.Name}}</a></p>
+<p class="crumbs"><a href="/orgs/{{.Org.ID}}/users?pool={{.PoolPage.ID}}">Users</a></p>
 <h1>New user</h1>
 {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
 {{with .NewUser}}
@@ -23,7 +23,7 @@
   <label>Password <span class="hint">To set a password. At least 8 characters.</span>
     <input type="password" name="password" autocomplete="new-password" minlength="8"></label>
   <label class="check"><input type="checkbox" name="email_verified"{{if .EmailVerified}} checked{{end}}> The email is verified <span class="hint">With a set password only.</span></label>
-  <p><button type="submit" class="button">Create user</button> <a href="/pools/{{$.PoolPage.ID}}/users">Cancel</a></p>
+  <p><button type="submit" class="button">Create user</button> <a href="/orgs/{{$.Org.ID}}/users?pool={{$.PoolPage.ID}}">Cancel</a></p>
 </form>
 {{end}}
 {{end}}

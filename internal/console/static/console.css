@@ -109,19 +109,77 @@ code { font: .9em var(--font-mono); overflow-wrap: anywhere; color: #e6e7f2; }
 }
 .brand { font-weight: 600; letter-spacing: .01em; color: var(--text); text-decoration: none; opacity: 1; }
 .brand span { color: var(--muted); font-weight: 400; }
-.top nav { display: flex; gap: 4px; flex: 1; }
-.top nav a { padding: 6px 12px; border-radius: calc(var(--radius) / 2); color: var(--muted); font-weight: 500; text-decoration: none; opacity: 1; }
-.top nav a:hover { color: var(--text); background: rgba(255, 255, 255, .08); }
-.top nav a[aria-current="page"] { color: var(--text); background: rgba(255, 255, 255, .14); }
 .me { display: flex; min-width: 0; align-items: center; gap: 16px; color: var(--muted); font-size: .9rem; }
 .me form { margin: 0; }
 /* The signed-in admin is always shown; a long address shortens on narrow screens. */
 .who { min-width: 0; max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ---- The page fills the screen below the bar ---- */
+/* ---- Skip link: hidden until focused ---- */
+.skip { position: absolute; left: -9999px; top: 8px; z-index: 20; padding: 8px 14px; border-radius: calc(var(--radius) / 2);
+  background: var(--panel-strong); color: var(--text); font-weight: 600; opacity: 1; }
+.skip:focus { left: 16px; }
+
+/* ---- Below the bar: the sidebar, and the page ---- */
+.shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: calc(100vh - var(--top-height)); }
+.side {
+  position: sticky;
+  top: var(--top-height);
+  align-self: start;
+  max-height: calc(100vh - var(--top-height));
+  overflow-y: auto;
+  padding: 20px 12px 32px;
+  border-right: 1px solid var(--line);
+  min-height: calc(100vh - var(--top-height));
+}
+.side ul { list-style: none; margin: 0 0 24px; padding: 0; display: grid; gap: 2px; }
+.side li.sep { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.side a { display: block; padding: 7px 12px; border-radius: calc(var(--radius) / 2); color: var(--muted); font-weight: 500; text-decoration: none; opacity: 1; }
+.side a:hover { color: var(--text); background: rgba(255, 255, 255, .08); text-decoration: none; }
+.side a[aria-current] { color: var(--text); background: rgba(255, 255, 255, .14); }
+.side-head { margin: 0 12px 6px; font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+
+/* The org switcher: a <details> whose list drops over the sidebar. */
+.switcher { position: relative; margin: 0 0 16px; }
+.switcher summary {
+  display: grid;
+  gap: 2px;
+  padding: 10px 32px 10px 12px;
+  list-style: none;
+  cursor: pointer;
+  background: var(--panel);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius);
+}
+.switcher summary::-webkit-details-marker { display: none; }
+.switcher summary::after { content: "\25BE"; position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+.switcher[open] summary::after { content: "\25B4"; }
+.switcher summary:hover { background: rgba(255, 255, 255, .10); }
+.switcher summary:focus-visible { outline: 3px solid var(--focus-outline); outline-offset: 2px; }
+.switcher-label { font-size: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.switcher-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.switcher summary .status { justify-self: start; }
+.switcher ul {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 5;
+  max-height: 60vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  /* Opaque: the sidebar's links mustn't show through. */
+  background: color-mix(in srgb, var(--bg-color) 90%, #fff);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius);
+  box-shadow: var(--glass-shadow);
+}
+.switcher li.all { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
+.switcher a { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* ---- The page fills the screen below the bar, beside the sidebar ---- */
 main.app {
   max-width: none;
-  min-height: calc(100vh - var(--top-height));
   margin: 0;
   padding: 32px max(40px, calc((100% - 1200px) / 2)) 48px;
   border: 0;
@@ -133,6 +191,10 @@ main.app {
 }
 @media (max-width: 800px) {
   main.app { padding: 24px 16px 40px; }
+  .shell { grid-template-columns: minmax(0, 1fr); align-content: start; }
+  .side { position: static; max-height: none; min-height: 0; padding: 12px 16px 4px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .side ul:not(.switcher ul) { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-bottom: 12px; }
+  .side li.sep { margin-top: 0; padding-top: 0; border-top: 0; }
 }
 
 /* ---- Main card ---- */
@@ -142,6 +204,7 @@ h1 { font-size: 1.5rem; font-weight: 600; margin: 0 0 20px; display: flex; align
 h2 { font-size: 1.06rem; font-weight: 600; margin: 32px 0 10px; }
 p { margin: 0 0 12px; }
 .crumbs { margin: 0 0 6px; color: var(--muted); font-size: .9rem; }
+.lede { color: var(--muted); margin: -8px 0 20px; }
 .crumbs a { color: var(--muted); }
 .empty { color: var(--muted); }
 .hint { color: var(--muted); font-weight: 400; font-size: .85rem; }
@@ -266,6 +329,10 @@ form.inline .button { box-shadow: none; }
 .toolbar form.inline { flex: 1; }
 .toolbar h1 { margin: 0; }
 form.search { margin: 0 0 16px; }
+/* A list's filters: labelled fields side by side, applied with a button. */
+form.filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 0 0 12px; }
+form.filters label { display: grid; gap: 6px; font-size: .85rem; font-weight: 500; color: var(--muted); min-width: 220px; }
+form.filters .button { box-shadow: none; padding-block: 11px; }
 ul.plain, ul.choices { list-style: none; padding: 0; margin: 0 0 16px; display: grid; gap: 6px; }
 ul.choices { gap: 12px; }
 ul.choices .hint { margin-left: 8px; }

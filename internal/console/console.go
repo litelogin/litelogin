@@ -124,9 +124,7 @@ func (s *Server) Handler() http.Handler {
 	public("GET /signed-out", s.signedOut)
 	page("POST /logout", s.logout)
 
-	page("GET /{$}", func(w http.ResponseWriter, r *http.Request, _ *viewer) {
-		http.Redirect(w, r, "/orgs", http.StatusSeeOther)
-	})
+	page("GET /{$}", s.home)
 	page("GET /orgs", s.orgs)
 	page("GET /admins", s.admins)
 	page("GET /signing-keys", s.signingKeys)
@@ -134,6 +132,7 @@ func (s *Server) Handler() http.Handler {
 	page("POST /orgs", s.createOrg)
 	page("GET /orgs/{org}", s.org)
 	page("GET /orgs/{org}/{tab}", s.org)
+	page("GET /orgs/{org}/users", s.orgUsers)
 	page("POST /orgs/{org}/settings", s.saveOrg)
 	page("POST /orgs/{org}/status", s.setOrgStatus)
 

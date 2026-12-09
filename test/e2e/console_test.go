@@ -42,8 +42,8 @@ func TestConsoleSignIn(t *testing.T) {
 
 	// Signing in comes back to the page asked for.
 	page := signIn(t, "/orgs/"+acme.ID)
-	if page.status != http.StatusOK || !strings.Contains(page.body, "<h1>Acme") || !strings.Contains(page.body, "acme.login.test") ||
-		!strings.Contains(page.body, h.user.Email) {
+	if page.status != http.StatusOK || !strings.Contains(page.body, "<h1>Applications") ||
+		!strings.Contains(page.body, `<span class="switcher-name">Acme</span>`) || !strings.Contains(page.body, h.user.Email) {
 		t.Fatalf("org page after signing in: %d\n%s", page.status, page.body)
 	}
 	orgs := fetch(t, browser, http.MethodGet, ts.URL+"/orgs", nil)
@@ -367,8 +367,9 @@ func TestConsoleUsers(t *testing.T) {
 		t.Fatalf("invite email %+v", m)
 	}
 
-	// The org page links to the pool, whose Users tab searches by the
-	// start of the email.
+	// The org page links to the pool. The org's Users page searches the
+	// pool's users by the start of the email; the pool's old Users tab
+	// redirects there, keeping the search.
 	if org := get(t, "/orgs/"+acme.ID+"/pools"); !strings.Contains(org.body, `<a href="/pools/`+pool.ID+`">Customers</a>`) {
 		t.Fatalf("org page:\n%s", org.body)
 	}
@@ -376,9 +377,13 @@ func TestConsoleUsers(t *testing.T) {
 		!strings.Contains(details.body, `data-copy="`+pool.ID+`"`) {
 		t.Fatalf("pool details: %d\n%s", details.status, details.body)
 	}
-	list := get(t, "/pools/"+pool.ID+"/users?q=GR")
-	if !strings.Contains(list.body, "grace@acme.test") || strings.Contains(list.body, "alan@acme.test") {
+	list := get(t, "/orgs/"+acme.ID+"/users?q=GR")
+	if !strings.Contains(list.body, "grace@acme.test") || strings.Contains(list.body, "alan@acme.test") ||
+		!strings.Contains(list.body, `name="pool" value="`+pool.ID+`"`) {
 		t.Fatalf("search:\n%s", list.body)
+	}
+	if old := get(t, "/pools/"+pool.ID+"/users?q=GR"); old.status != http.StatusOK || old.body != list.body {
+		t.Fatalf("the pool's old Users tab: %d\n%s", old.status, old.body)
 	}
 	id := regexp.MustCompile(`href="/users/([^"/]+)">grace@`).FindStringSubmatch(list.body)
 	if id == nil {
@@ -550,7 +555,7 @@ func TestConsolePools(t *testing.T) {
 		t.Fatalf("delete with the wrong name: %d\n%s", res.status, res.body)
 	}
 	res = postTo("/pools/"+staff.ID+"/delete", url.Values{"confirm_name": {"Staff"}})
-	if res.status != http.StatusOK || !strings.Contains(res.body, `hx-trigger="every 5s"`) || strings.Contains(res.body, `/settings"`) {
+	if res.status != http.StatusOK || !strings.Contains(res.body, `hx-trigger="every 5s"`) || strings.Contains(res.body, `action="/pools/`+staff.ID+`/settings"`) {
 		t.Fatalf("delete: %d\n%s", res.status, res.body)
 	}
 	statusPath := "/pools/" + staff.ID + "/status?org=" + acme.ID
@@ -599,7 +604,8 @@ func TestConsoleOrgs(t *testing.T) {
 
 	// Creating it makes the org, its default pool and its login host.
 	res = post("/orgs", url.Values{"name": {"Acme"}, "description": {"Acme Corp"}, "host_label": {"acme"}, "passkeys": {"on"}})
-	if res.status != http.StatusOK || !strings.Contains(res.body, "The org was created") || !strings.Contains(res.body, "acme.login.test") {
+	if res.status != http.StatusOK || !strings.Contains(res.body, "The org was created") ||
+		!strings.Contains(res.body, `<span class="switcher-name">Acme</span>`) {
 		t.Fatalf("create org: %d\n%s", res.status, res.body)
 	}
 	host, err := h.st.GetLoginHost(ctx, "acme.login.test")
@@ -623,12 +629,15 @@ func TestConsoleOrgs(t *testing.T) {
 			t.Fatalf("org tab %q: %d\n%s", tab, res.status, res.body)
 		}
 	}
-	if res := get(orgPath + "/users"); res.status != http.StatusNotFound {
-		t.Fatalf("unknown org tab: %d", res.status)
+	if res := get(orgPath + "/users"); res.status != http.StatusOK || !strings.Contains(res.body, "<h1>Users</h1>") {
+		t.Fatalf("org's users: %d\n%s", res.status, res.body)
+	}
+	if res := get(orgPath + "/nope"); res.status != http.StatusNotFound {
+		t.Fatalf("unknown org section: %d", res.status)
 	}
 	version := versionField(t, get(orgPath+"/settings").body)
 	if res := post(orgPath+"/settings", url.Values{"version": {version}, "name": {"Acme Inc"}, "description": {"Acme Corp"}}); res.status != http.StatusOK ||
-		!strings.Contains(res.body, "Saved.") || !strings.Contains(res.body, "<h1>Acme Inc") {
+		!strings.Contains(res.body, "Saved.") || !strings.Contains(res.body, `<span class="switcher-name">Acme Inc</span>`) {
 		t.Fatalf("save org: %d\n%s", res.status, res.body)
 	}
 	res = post(orgPath+"/settings", url.Values{"version": {version}, "name": {"Acme Old"}, "description": {"Acme Corp"}})

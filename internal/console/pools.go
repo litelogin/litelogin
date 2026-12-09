@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,13 +15,13 @@ import (
 // User pool pages. A pool has two tabs, each a page of its own:
 //
 //	/pools/{pool}        Details: settings, and deleting the pool
-//	/pools/{pool}/users  Users, searched by the start of their email
 //	/pools/{pool}/idps   Identity providers (idps.go)
 //
-// and a form to create a user in it, /pools/{pool}/users/new. New pools
-// are made at /orgs/{org}/pools/new.
+// and a form to create a user in it, /pools/{pool}/users/new. Its users
+// are listed on the org's Users page (users.go), where /pools/{pool}/users
+// redirects. New pools are made at /orgs/{org}/pools/new.
 
-var poolTabs = []clientTab{{"", "Details"}, {"users", "Users"}, {"idps", "Identity providers"}}
+var poolTabs = []clientTab{{"", "Details"}, {"idps", "Identity providers"}}
 
 func validPoolTab(slug string) bool {
 	return slices.ContainsFunc(poolTabs, func(t clientTab) bool { return t.Slug == slug })
@@ -34,9 +33,6 @@ type poolView struct {
 	Org  *admin.Org
 	Tab  string
 	Tabs []clientTab
-	// Users is the Users tab: the pool's users, optionally only those
-	// whose email starts with Query.
-	Users *usersList
 	// IDPs and Callbacks are the Identity providers tab: the pool's
 	// providers, and the callback URLs to register with them.
 	IDPs      []admin.IDP
@@ -50,12 +46,6 @@ type poolView struct {
 	InUse string
 	// Confirm opens the delete dialog.
 	Confirm string
-}
-
-type usersList struct {
-	Query    string
-	Users    []admin.User
-	NextPage string
 }
 
 // loadPool reads a pool and its org.
@@ -131,9 +121,19 @@ func inUse(apps, hosts int) string {
 	return fmt.Sprintf("%s %s this pool, so it can't be deleted. Delete them, or move them to another pool, first.", strings.Join(parts, " and "), verb)
 }
 
-// poolPage shows one of a pool's tabs.
+// poolPage shows one of a pool's tabs. Its users are on the org's Users
+// page.
 func (s *Server) poolPage(w http.ResponseWriter, r *http.Request, v *viewer) {
 	tab := r.PathValue("tab")
+	if tab == "users" {
+		pool, err := s.Service.GetPool(r.Context(), v.principal(), r.PathValue("pool"))
+		if err != nil {
+			s.fail(w, r, v, err)
+			return
+		}
+		seeOther(w, r, usersPath(pool.OrgID, pool.ID, r.URL.Query()))
+		return
+	}
 	if !validPoolTab(tab) {
 		s.notFound(w, r, v)
 		return
@@ -157,31 +157,6 @@ func (s *Server) poolPage(w http.ResponseWriter, r *http.Request, v *viewer) {
 		}
 		if r.URL.Query().Get("confirm") == "delete" && pool.Status == store.PoolActive && pv.InUse == "" {
 			pv.Confirm = "delete"
-		}
-	}
-	if tab == "users" {
-		d.Title = "Users · " + d.Title
-		q := r.URL.Query()
-		// The notice is fixed text: a link can't make the page say
-		// anything else.
-		if q.Get("deleted") == "user" {
-			d.Notice = "The user was deleted."
-		}
-		pv.Users = &usersList{Query: strings.TrimSpace(q.Get("q"))}
-		page, err := s.Service.ListUsers(ctx, p, pool.ID, admin.ListUsersOptions{
-			ListOptions: admin.ListOptions{Cursor: q.Get("cursor")}, EmailPrefix: pv.Users.Query,
-		})
-		if err != nil {
-			s.fail(w, r, v, err)
-			return
-		}
-		pv.Users.Users = page.Items
-		if page.NextCursor != "" {
-			next := url.Values{"cursor": {page.NextCursor}}
-			if pv.Users.Query != "" {
-				next.Set("q", pv.Users.Query)
-			}
-			pv.Users.NextPage = "/pools/" + pool.ID + "/users?" + next.Encode()
 		}
 	}
 	if tab == "idps" {
