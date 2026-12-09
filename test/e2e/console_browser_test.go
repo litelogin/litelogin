@@ -115,14 +115,18 @@ func TestConsoleInChrome(t *testing.T) {
 	// A link in the page is boosted: htmx swaps the page in, without a
 	// new document.
 	c.Eval(`window.sameDocument = true; document.querySelector('a[href="/orgs/` + acme.ID + `"]').click()`)
-	c.WaitFor(`location.pathname === '/orgs/` + acme.ID + `' && document.querySelector('h1') && document.querySelector('h1').textContent.includes('Acme')`)
+	c.WaitFor(`location.pathname === '/orgs/` + acme.ID + `' && document.querySelector('h1') && document.querySelector('h1').textContent.includes('Applications')`)
 	if v := c.Eval(`window.sameDocument === true`); v != true {
 		t.Error("the org link loaded a new document: it wasn't boosted")
 	}
-	if body, _ := c.Eval(`document.body.innerText`).(string); !strings.Contains(body, "acme.litelogin.localhost") {
-		t.Errorf("org page: %s", body)
+	// The sidebar now names the org, and links to its sections.
+	if org, _ := c.Eval(`document.querySelector('.switcher-name') && document.querySelector('.switcher-name').textContent`).(string); org != "Acme" {
+		t.Errorf("switcher after a boosted link: %q", org)
 	}
-	if title := c.Eval(`document.title`); title != "Acme · LiteLogin console" {
+	if cur, _ := c.Eval(`document.querySelector('.side a[aria-current="page"]') && document.querySelector('.side a[aria-current="page"]').getAttribute('href')`).(string); cur != "/orgs/"+acme.ID {
+		t.Errorf("current sidebar link: %q", cur)
+	}
+	if title := c.Eval(`document.title`); title != "Applications · Acme · LiteLogin console" {
 		t.Errorf("title after a boosted link: %v", title)
 	}
 	noViolations("the org page")

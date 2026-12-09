@@ -1,6 +1,6 @@
 {{define "content"}}
 {{with .IDPPage}}
-<p class="crumbs"><a href="/orgs">Orgs</a> / <a href="/orgs/{{.Org.ID}}">{{.Org.Name}}</a> / <a href="/pools/{{.Pool.ID}}/idps">{{.Pool.Name}}</a></p>
+<p class="crumbs"><a href="/orgs/{{.Org.ID}}/pools">User pools</a> / <a href="/pools/{{.Pool.ID}}/idps">{{.Pool.Name}}</a></p>
 <h1>{{.Name}} <span class="status status-{{.Status}}">{{.Status}}</span></h1>
 {{end}}
 {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
@@ -66,7 +66,7 @@
 </section>
 {{if eq .Confirm "delete"}}
 <dialog open class="confirm" aria-labelledby="delete-title">
-  <h2 id="delete-title">Delete {{.Name}}?</h2>
+  <h2 id="delete-title">Delete {{.Name}} from {{.Pool.Name}} in {{.Org.Name}}?</h2>
   <p>Its users can't sign in with it any more. Type its ID, <code>{{.ID}}</code>, to delete it.</p>
   <form method="post" action="{{$base}}/delete" class="stack">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">

@@ -10,14 +10,10 @@
 <script src="{{asset "console.js"}}" defer></script>
 </head>
 <body>
+{{if .Admin}}<a class="skip" href="#main">Skip to content</a>{{end}}
 <header class="top">
   <a class="brand" href="/">LiteLogin <span>console</span></a>
   {{if .Admin}}
-  <nav aria-label="Console" hx-boost:inherited="true">
-    <a href="/orgs"{{if eq .Title "Orgs"}} aria-current="page"{{end}}>Orgs</a>
-    <a href="/admins"{{if eq .Title "Admins"}} aria-current="page"{{end}}>Admins</a>
-    <a href="/signing-keys"{{if eq .Title "Signing keys"}} aria-current="page"{{end}}>Signing keys</a>
-  </nav>
   <div class="me">
     <span class="who">{{.Admin.Email}}</span>
     <a href="{{.AccountURL}}">Account</a>
@@ -28,9 +24,51 @@
   </div>
   {{end}}
 </header>
-<main id="main"{{if .Admin}} class="app" hx-boost:inherited="true"{{end}}>
+{{if .Admin}}
+<div class="shell" hx-boost:inherited="true">
+{{template "sidebar" .Nav}}
+<main id="main" class="app">
 {{template "content" .}}
 </main>
+</div>
+{{else}}
+<main id="main">
+{{template "content" .}}
+</main>
+{{end}}
 </body>
 </html>
+{{end}}
+
+{{/* The sidebar (nav.go): the org switcher and the org's sections, then
+     the deployment's pages. The switcher is a <details>, so it opens and
+     closes without JavaScript; console.js only closes it on Escape or a
+     click elsewhere. */}}
+{{define "sidebar"}}
+<nav class="side" aria-label="Console">
+{{with .}}{{$n := .}}
+{{with .Org}}
+  <details class="switcher">
+    <summary><span class="switcher-label">Org</span> <span class="switcher-name">{{.Name}}</span>{{if ne .Status "active"}} <span class="status status-{{.Status}}">{{.Status}}</span>{{end}}</summary>
+    <ul aria-label="Switch org">
+      {{range $n.Orgs}}<li><a href="/orgs/{{.ID}}{{$n.SectionPath}}"{{if eq .ID $n.Org.ID}} aria-current="true"{{end}}>{{.Name}}{{if ne .Status "active"}} <span class="status status-{{.Status}}">{{.Status}}</span>{{end}}</a></li>{{end}}
+      <li class="all"><a href="/orgs">{{if $n.More}}All orgs…{{else}}Manage orgs{{end}}</a></li>
+    </ul>
+  </details>
+  <ul>
+    <li><a href="/orgs/{{.ID}}"{{with $n.Current "apps"}} aria-current="{{.}}"{{end}}>Applications</a></li>
+    <li><a href="/orgs/{{.ID}}/users"{{with $n.Current "users"}} aria-current="{{.}}"{{end}}>Users</a></li>
+    <li><a href="/orgs/{{.ID}}/pools"{{with $n.Current "pools"}} aria-current="{{.}}"{{end}}>User pools</a></li>
+    <li><a href="/orgs/{{.ID}}/hosts"{{with $n.Current "hosts"}} aria-current="{{.}}"{{end}}>Login hosts</a></li>
+    <li class="sep"><a href="/orgs/{{.ID}}/settings"{{with $n.Current "settings"}} aria-current="{{.}}"{{end}}>Settings</a></li>
+  </ul>
+{{end}}
+  <p class="side-head" id="side-deployment">Deployment</p>
+  <ul aria-labelledby="side-deployment">
+    <li><a href="/orgs"{{with $n.Current "orgs"}} aria-current="{{.}}"{{end}}>Orgs</a></li>
+    <li><a href="/admins"{{with $n.Current "admins"}} aria-current="{{.}}"{{end}}>Admins</a></li>
+    <li><a href="/signing-keys"{{with $n.Current "keys"}} aria-current="{{.}}"{{end}}>Signing keys</a></li>
+  </ul>
+{{end}}
+</nav>
 {{end}}

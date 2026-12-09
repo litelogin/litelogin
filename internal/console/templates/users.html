@@ -1,0 +1,48 @@
+{{define "content"}}
+{{with .UserList}}
+<div class="toolbar">
+  <h1>Users</h1>
+  {{with .Pool}}{{if eq .Status "active"}}<a class="button" href="/pools/{{.ID}}/users/new">New user</a>{{end}}{{end}}
+</div>
+{{end}}
+{{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+{{with .UserList}}
+{{if .Pool}}
+{{$pool := .Pool}}
+<form method="get" action="/orgs/{{$.Org.ID}}/users" class="filters" role="search">
+  {{if .Pools}}
+  <label>User pool
+    <select name="pool" data-autosubmit>
+      {{range .Pools}}<option value="{{.ID}}"{{if eq .ID $pool.ID}} selected{{end}}>{{.Name}}{{if ne .Status "active"}} ({{.Status}}){{end}}</option>{{end}}
+    </select></label>
+  {{else}}
+  <input type="hidden" name="pool" value="{{.Pool.ID}}">
+  {{end}}
+  <label>Email starts with <input type="search" name="q" value="{{.Query}}"></label>
+  <button type="submit" class="button">Search</button>
+</form>
+{{if not .Pools}}<p class="hint">The org's users are all in its user pool, <a href="/pools/{{.Pool.ID}}">{{.Pool.Name}}</a>.</p>{{end}}
+{{if .Users}}
+<table>
+  <thead><tr><th>Email</th><th>Email verified</th><th>Status</th><th>Created</th></tr></thead>
+  <tbody>
+  {{range .Users}}<tr>
+    <td><a href="/users/{{.ID}}">{{.Email}}</a></td>
+    <td>{{if .EmailVerified}}Yes{{else}}No{{end}}</td>
+    <td><span class="status status-{{.Status}}">{{.Status}}</span></td>
+    <td>{{.CreatedAt}}</td>
+  </tr>{{end}}
+  </tbody>
+</table>
+{{if .NextPage}}<p><a href="{{.NextPage}}">Next page</a></p>{{end}}
+{{else if .Query}}
+<p class="empty">No user in {{.Pool.Name}} has an email starting with <code>{{.Query}}</code>.</p>
+{{else}}
+<p class="empty">{{.Pool.Name}} has no users yet.{{if eq .Pool.Status "active"}} Add one, or turn on registration in the pool's settings so people can sign up.{{end}}</p>
+{{end}}
+{{else}}
+<p class="empty">The org has no user pools, so it has no users. <a href="/orgs/{{$.Org.ID}}/pools/new">Create a user pool</a> first.</p>
+{{end}}
+{{end}}
+{{end}}

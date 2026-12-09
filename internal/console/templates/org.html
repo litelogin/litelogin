@@ -1,23 +1,32 @@
 {{define "content"}}
-<p class="crumbs"><a href="/orgs">Orgs</a></p>
-<h1>{{.Org.Name}} <span class="status status-{{.Org.Status}}">{{.Org.Status}}</span></h1>
-{{if .Org.Description}}<p>{{.Org.Description}}</p>{{end}}
-<dl class="facts">
-  <dt>Org ID</dt><dd><code>{{.Org.ID}}</code> <button type="button" class="copy link" data-copy="{{.Org.ID}}">Copy</button></dd>
-  <dt>Default login host</dt><dd><code>{{.Org.DefaultHost}}</code></dd>
-</dl>
-<nav class="tabs" aria-label="Org">
-  {{$id := .Org.ID}}{{$tab := .OrgTab}}
-  {{range .OrgTabs}}<a href="/orgs/{{$id}}{{if .Slug}}/{{.Slug}}{{end}}"{{if eq .Slug $tab}} aria-current="page"{{end}}>{{.Name}}{{if .Counted}} <span class="count">{{.Count}}</span>{{end}}</a>{{end}}
-</nav>
+{{if eq .OrgTab ""}}
+<div class="toolbar">
+  <h1>Applications</h1>
+  <a class="button" href="/orgs/{{.Org.ID}}/apps/new">New application</a>
+</div>
+<p class="lede">Applications sign their users in on the org's login hosts.</p>
+{{end}}
+{{if eq .OrgTab "pools"}}
+<div class="toolbar">
+  <h1>User pools</h1>
+  <a class="button" href="/orgs/{{.Org.ID}}/pools/new">New pool</a>
+</div>
+<p class="lede">A user pool is a set of users, with who can register, passkeys and two-factor sign-in.</p>
+{{end}}
+{{if eq .OrgTab "hosts"}}
+<div class="toolbar">
+  <h1>Login hosts</h1>
+  <a class="button" href="/orgs/{{.Org.ID}}/hosts/new">Add custom domain</a>
+</div>
+<p class="lede">Users sign in on a login host. Each serves one user pool, and is an issuer of its own.</p>
+{{end}}
+{{if eq .OrgTab "settings"}}
+<h1>Settings <span class="status status-{{.Org.Status}}">{{.Org.Status}}</span></h1>
+{{end}}
 {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
 {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
 
 {{if eq .OrgTab ""}}
-<div class="toolbar">
-  <p>Applications sign their users in on the org's login hosts.</p>
-  <a class="button" href="/orgs/{{.Org.ID}}/apps/new">New application</a>
-</div>
 {{if .Clients}}
 <table>
   <thead><tr><th>Name</th><th>Client ID</th><th>Type</th><th>Status</th></tr></thead>
@@ -29,10 +38,6 @@
 {{end}}
 
 {{if eq .OrgTab "pools"}}
-<div class="toolbar">
-  <p>A user pool is a set of users, with who can register, passkeys and two-factor sign-in.</p>
-  <a class="button" href="/orgs/{{.Org.ID}}/pools/new">New pool</a>
-</div>
 <table>
   <thead><tr><th>Name</th><th>Pool ID</th><th>Status</th><th>Registration</th><th>Two-factor sign-in</th></tr></thead>
   <tbody>
@@ -42,10 +47,6 @@
 {{end}}
 
 {{if eq .OrgTab "hosts"}}
-<div class="toolbar">
-  <p>Users sign in on a login host. Each serves one user pool, and is an issuer of its own.</p>
-  <a class="button" href="/orgs/{{.Org.ID}}/hosts/new">Add custom domain</a>
-</div>
 <table>
   <thead><tr><th>Host</th><th>Type</th><th>Status</th><th>User pool</th></tr></thead>
   <tbody>
@@ -66,6 +67,8 @@
 </div>
 {{end}}
 <dl class="facts">
+  <dt>Org ID</dt><dd><code>{{$.Org.ID}}</code> <button type="button" class="copy link" data-copy="{{$.Org.ID}}">Copy</button></dd>
+  <dt>Default login host</dt><dd><a href="/hosts/{{$.Org.DefaultHost}}"><code>{{$.Org.DefaultHost}}</code></a></dd>
   <dt>Created</dt><dd>{{$.Org.CreatedAt}}</dd>
 </dl>
 <form method="post" action="/orgs/{{$.Org.ID}}/settings" class="stack">

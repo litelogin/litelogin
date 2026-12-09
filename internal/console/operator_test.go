@@ -42,7 +42,7 @@ func TestOperatorPagesRender(t *testing.T) {
 		}
 		return buf.String()
 	}
-	keys := render("keys", pageData{Title: "Signing keys", Admin: &adminView{}, Keys: &keysPage{ActiveDays: 12, RotateDays: 90,
+	keys := render("keys", pageData{Title: "Signing keys", Admin: &adminView{}, Nav: &navView{Section: "keys", Exact: true}, Keys: &keysPage{ActiveDays: 12, RotateDays: 90,
 		Keys: []admin.SigningKey{{KID: "kid-1", Status: "active", Alg: "RS256"}, {KID: "kid-2", Status: "next", Alg: "RS256"}}}})
 	for _, w := range []string{"kid-1", "status-next", "12 days old", `href="/signing-keys" aria-current="page"`} {
 		if !strings.Contains(keys, w) {
@@ -52,7 +52,7 @@ func TestOperatorPagesRender(t *testing.T) {
 	if stale := render("keys", pageData{Title: "Signing keys", Keys: &keysPage{Stale: "There's no active key"}}); !strings.Contains(stale, `class="error"`) {
 		t.Error("stale keys aren't an error")
 	}
-	admins := render("admins", pageData{Title: "Admins", Admin: &adminView{}, Admins: &adminsPage{
+	admins := render("admins", pageData{Title: "Admins", Admin: &adminView{}, Nav: &navView{Section: "admins", Exact: true}, Admins: &adminsPage{
 		Pool: &admin.Pool{ID: "console-pool", Name: "Console admins"}, Users: []admin.User{{ID: "user-1", Email: "ops@console.test", Status: "active"}}}})
 	for _, w := range []string{`href="/pools/console-pool/users/new"`, `href="/users/user-1"`, "Every admin manages every org", `href="/admins" aria-current="page"`} {
 		if !strings.Contains(admins, w) {
