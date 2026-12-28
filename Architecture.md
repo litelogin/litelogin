@@ -203,13 +203,13 @@ sequenceDiagram
     App->>B: Redirect to /authorize (client_id, redirect_uri, state, PKCE challenge, scope)
     B->>CF: GET /authorize
     CF->>L: Forward, with the login host in x-litelogin-host
-    L->>DB: Read the client; read the session named by the cookie
+    L->>DB: Read the client, read the session named by the cookie
     alt No usable session
         L-->>B: 303 to /login, carrying the request's query
         B->>CF: POST /login (email, password)
         CF->>L: Forward
-        L->>DB: Check the user and password hash; create the session
-        L-->>B: Set the session cookie; 303 back to /authorize (prompt=login and max_age removed)
+        L->>DB: Check the user and password hash, create the session
+        L-->>B: Set the session cookie, 303 back to /authorize (prompt=login and max_age removed)
         B->>CF: GET /authorize (same request)
         CF->>L: Forward
         L->>DB: Read the session
