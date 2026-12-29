@@ -3,8 +3,6 @@ package console
 import (
 	"fmt"
 	"net/http"
-	"net/url"
-	"strings"
 	"time"
 
 	"github.com/litelogin/litelogin/internal/admin"
@@ -12,8 +10,8 @@ import (
 	"github.com/litelogin/litelogin/internal/store"
 )
 
-// Deployment pages, for operators: the token signing keys, and the
-// console's admins (the console org's users).
+// Deployment pages, for operators: the token signing keys. The console's
+// admins are the console org's users, managed on its Users page.
 
 // keysPage is the signing keys page.
 type keysPage struct {
@@ -63,46 +61,4 @@ func keysStale(keys []admin.SigningKey, now time.Time, days *int) string {
 		return ""
 	}
 	return "There's no active key, so tokens can't be signed. Run the rotate function once."
-}
-
-// adminsPage is the console's admins: the users of the console's pool.
-type adminsPage struct {
-	Pool     *admin.Pool
-	Query    string
-	Users    []admin.User
-	NextPage string
-}
-
-// admins lists the console's admins, who sign in to the console. They're
-// the console org's users, so they're managed as users are.
-func (s *Server) admins(w http.ResponseWriter, r *http.Request, v *viewer) {
-	ctx, p := r.Context(), v.principal()
-	poolID, err := s.consolePool(ctx)
-	if err != nil {
-		s.fail(w, r, v, err)
-		return
-	}
-	pool, err := s.Service.GetPool(ctx, p, poolID)
-	if err != nil {
-		s.fail(w, r, v, err)
-		return
-	}
-	q := r.URL.Query()
-	ap := &adminsPage{Pool: pool, Query: strings.TrimSpace(q.Get("q"))}
-	page, err := s.Service.ListUsers(ctx, p, poolID, admin.ListUsersOptions{
-		ListOptions: admin.ListOptions{Cursor: q.Get("cursor")}, EmailPrefix: ap.Query,
-	})
-	if err != nil {
-		s.fail(w, r, v, err)
-		return
-	}
-	ap.Users = page.Items
-	if page.NextCursor != "" {
-		next := url.Values{"cursor": {page.NextCursor}}
-		if ap.Query != "" {
-			next.Set("q", ap.Query)
-		}
-		ap.NextPage = "/admins?" + next.Encode()
-	}
-	s.render(w, r, v, http.StatusOK, "admins", pageData{Title: "Admins", Admins: ap})
 }

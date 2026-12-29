@@ -52,11 +52,8 @@ func TestOperatorPagesRender(t *testing.T) {
 	if stale := render("keys", pageData{Title: "Signing keys", Keys: &keysPage{Stale: "There's no active key"}}); !strings.Contains(stale, `class="error"`) {
 		t.Error("stale keys aren't an error")
 	}
-	admins := render("admins", pageData{Title: "Admins", Admin: &adminView{}, Nav: &navView{Section: "admins", Exact: true}, Admins: &adminsPage{
-		Pool: &admin.Pool{ID: "console-pool", Name: "Console admins"}, Users: []admin.User{{ID: "user-1", Email: "ops@console.test", Status: "active"}}}})
-	for _, w := range []string{`href="/pools/console-pool/users/new"`, `href="/users/user-1"`, "Every admin manages every org", `href="/admins" aria-current="page"`} {
-		if !strings.Contains(admins, w) {
-			t.Errorf("admins page lacks %q", w)
-		}
+	// The keys page is in no org: no sidebar.
+	if strings.Contains(keys, `class="side"`) || !strings.Contains(keys, `class="shell no-side"`) {
+		t.Error("the keys page has a sidebar")
 	}
 }

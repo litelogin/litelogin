@@ -35,6 +35,9 @@ type orgUsersView struct {
 	Query    string
 	Users    []admin.User
 	NextPage string
+	// Admins: the org is the console's own, so its users are the
+	// console's admins.
+	Admins bool
 }
 
 // orgUsers lists an org's users. It shows the pool asked for, or else the
@@ -53,6 +56,10 @@ func (s *Server) orgUsers(w http.ResponseWriter, r *http.Request, v *viewer) {
 		return
 	}
 	uv := &orgUsersView{Query: strings.TrimSpace(q.Get("q"))}
+	if uv.Admins, err = s.isConsoleOrg(ctx, p, org.ID); err != nil {
+		s.fail(w, r, v, err)
+		return
+	}
 	if k := slices.IndexFunc(pools, func(x admin.Pool) bool { return x.ID == q.Get("pool") }); k >= 0 {
 		uv.Pool = &pools[k]
 	} else if k := slices.IndexFunc(pools, func(x admin.Pool) bool { return x.Status == store.PoolActive }); k >= 0 {

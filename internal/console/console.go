@@ -125,8 +125,8 @@ func (s *Server) Handler() http.Handler {
 	page("POST /logout", s.logout)
 
 	page("GET /{$}", s.home)
-	page("GET /orgs", s.orgs)
-	page("GET /admins", s.admins)
+	// There's no list of orgs: the switcher in the top bar picks one.
+	page("GET /orgs", func(w http.ResponseWriter, r *http.Request, _ *viewer) { seeOther(w, r, "/") })
 	page("GET /signing-keys", s.signingKeys)
 	page("GET /orgs/new", s.newOrgPage)
 	page("POST /orgs", s.createOrg)

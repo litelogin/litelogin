@@ -1,5 +1,4 @@
 {{define "content"}}
-<p class="crumbs"><a href="/orgs">Orgs</a></p>
 <h1>New org</h1>
 {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
 {{with .NewOrg}}
@@ -18,7 +17,7 @@
     <label class="check"><input type="checkbox" name="passkeys"{{if .Passkeys}} checked{{end}}>
       Passkeys <span class="hint">Users can add passkeys on their account page and sign in with them. A passkey works only on the login host where it was added.</span></label>
   </fieldset>
-  <p><button type="submit" class="button">Create org</button> <a href="/orgs">Cancel</a></p>
+  <p><button type="submit" class="button">Create org</button> <a href="/">Cancel</a></p>
 </form>
 {{end}}
 {{end}}
