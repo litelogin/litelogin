@@ -9,10 +9,10 @@
 {{end}}
 {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
 {{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+{{template "pool-status" $}}
 {{with .PoolPage}}
 
 {{if eq .Tab ""}}
-{{template "pool-status" $}}
 <dl class="facts">
   <dt>Pool ID</dt><dd><code>{{.ID}}</code> <button type="button" class="copy link" data-copy="{{.ID}}">Copy</button></dd>
   <dt>Users</dt><dd><a href="/orgs/{{.Org.ID}}/users?pool={{.ID}}">See the pool's users</a></dd>
@@ -51,6 +51,11 @@
   <p><button type="submit" class="button">Save</button></p>
 </form>
 
+{{end}}
+{{end}}
+
+{{if eq .Tab "danger"}}
+{{if eq .Status "active"}}
 <section class="danger-zone">
   <h2>Delete</h2>
   <p>Deleting the pool deletes all of its users, with their sessions, passkeys and linked accounts, and its identity providers. It can't be undone. The users are deleted in the background, which takes a while for a large pool.</p>
@@ -58,7 +63,7 @@
   <p><button type="button" class="button danger" disabled aria-describedby="pool-in-use">Delete pool</button></p>
   <p class="hint" id="pool-in-use">{{.InUse}}</p>
   {{else}}
-  <p><a class="button danger" href="/pools/{{.ID}}?confirm=delete">Delete pool</a></p>
+  <p><a class="button danger" href="/pools/{{.ID}}/danger?confirm=delete">Delete pool</a></p>
   {{end}}
 </section>
 {{if eq .Confirm "delete"}}
@@ -68,7 +73,7 @@
   <form method="post" action="/pools/{{.ID}}/delete" class="stack">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
     <label>Name <input name="confirm_name" autocomplete="off" required></label>
-    <p><button type="submit" class="button danger">Delete pool</button> <a href="/pools/{{.ID}}">Cancel</a></p>
+    <p><button type="submit" class="button danger">Delete pool</button> <a href="/pools/{{.ID}}/danger">Cancel</a></p>
   </form>
 </dialog>
 {{end}}
