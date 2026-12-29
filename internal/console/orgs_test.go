@@ -8,8 +8,8 @@ import (
 	"github.com/litelogin/litelogin/internal/admin"
 )
 
-// TestOrgPagesRender renders the orgs list, the new-org form, and the org
-// page's settings and Danger zone in each state.
+// TestOrgPagesRender renders the new-org form, and the org's settings and
+// Danger zone in each state.
 func TestOrgPagesRender(t *testing.T) {
 	tmpls, err := loadPages()
 	if err != nil {
@@ -61,12 +61,10 @@ func TestOrgPagesRender(t *testing.T) {
 		t.Errorf("suspended org page:\n%s", page)
 	}
 
-	if page := render("orgs", pageData{Title: "Orgs", Orgs: []admin.Org{*org}}); !strings.Contains(page, `href="/orgs/new"`) {
-		t.Error("orgs page has no New org button")
-	}
 	page := render("org_new", pageData{Title: "New org", CSRF: "tok", HostDomain: "login.test", Error: "Host is taken.",
 		NewOrg: &orgForm{Name: "Acme", HostLabel: "acme", Registration: false, Passkeys: true}})
-	for _, w := range []string{`action="/orgs"`, "label.login.test", `name="host_label" value="acme"`, `name="passkeys" checked`, "Host is taken."} {
+	for _, w := range []string{`action="/orgs"`, "label.login.test", `name="host_label" value="acme"`, `name="passkeys" checked`, "Host is taken.",
+		`<a href="/">Cancel</a>`} {
 		if !strings.Contains(page, w) {
 			t.Errorf("new org form lacks %q", w)
 		}

@@ -3,7 +3,6 @@ package console
 import (
 	"context"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,8 +11,9 @@ import (
 	"github.com/litelogin/litelogin/internal/store"
 )
 
-// Org pages: the list of orgs, a form to create one, and an org's
-// sections, each a page of its own that the sidebar links to (nav.go):
+// Org pages: a form to create an org, and an org's sections, each a page
+// of its own that the sidebar links to (nav.go). Orgs are picked from the
+// switcher in the top bar; there's no list of them.
 //
 //	/orgs/{org}           Applications
 //	/orgs/{org}/users     Users (users.go)
@@ -27,20 +27,6 @@ var orgSections = []clientTab{{"", "Applications"}, {"pools", "User pools"}, {"h
 
 func validOrgTab(slug string) bool {
 	return slices.ContainsFunc(orgSections, func(t clientTab) bool { return t.Slug == slug })
-}
-
-// orgs lists every org, a page at a time.
-func (s *Server) orgs(w http.ResponseWriter, r *http.Request, v *viewer) {
-	page, err := s.Service.ListOrgs(r.Context(), v.principal(), admin.ListOptions{Cursor: r.URL.Query().Get("cursor")})
-	if err != nil {
-		s.fail(w, r, v, err)
-		return
-	}
-	d := pageData{Title: "Orgs", Orgs: page.Items}
-	if page.NextCursor != "" {
-		d.NextPage = "/orgs?" + url.Values{"cursor": {page.NextCursor}}.Encode()
-	}
-	s.render(w, r, v, http.StatusOK, "orgs", d)
 }
 
 // orgEdit is the org page's settings form and Danger zone.

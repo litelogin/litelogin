@@ -91,8 +91,11 @@ func TestUserPagesRender(t *testing.T) {
 			t.Errorf("users page lacks %q", w)
 		}
 	}
-	if strings.Contains(one, "<select") {
-		t.Error("the users page offers a choice of one pool")
+	if strings.Contains(one, "<select") || strings.Contains(one, "console's admins") {
+		t.Error("the users page offers a choice of one pool, or says its users are admins")
+	}
+	if admins := render("users", pageData{Title: "x", Org: org, UserList: &orgUsersView{Pool: pool, Admins: true}}); !strings.Contains(admins, "console's admins") {
+		t.Error("the console org's users page doesn't say they're the admins")
 	}
 	two := render("users", pageData{Title: "x", Org: org, UserList: &orgUsersView{Pool: &staff, Pools: []admin.Pool{*pool, staff}}})
 	for _, w := range []string{`<select name="pool" data-autosubmit>`, `<option value="pool-2" selected>Staff</option>`,

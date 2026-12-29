@@ -109,8 +109,6 @@ code { font: .9em var(--font-mono); overflow-wrap: anywhere; color: #e6e7f2; }
 }
 .brand { font-weight: 600; letter-spacing: .01em; color: var(--text); text-decoration: none; opacity: 1; }
 .brand span { color: var(--muted); font-weight: 400; }
-.me { display: flex; min-width: 0; align-items: center; gap: 16px; color: var(--muted); font-size: .9rem; }
-.me form { margin: 0; }
 /* The signed-in admin is always shown; a long address shortens on narrow screens. */
 .who { min-width: 0; max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -136,46 +134,74 @@ code { font: .9em var(--font-mono); overflow-wrap: anywhere; color: #e6e7f2; }
 .side a { display: block; padding: 7px 12px; border-radius: calc(var(--radius) / 2); color: var(--muted); font-weight: 500; text-decoration: none; opacity: 1; }
 .side a:hover { color: var(--text); background: rgba(255, 255, 255, .08); text-decoration: none; }
 .side a[aria-current] { color: var(--text); background: rgba(255, 255, 255, .14); }
-.side-head { margin: 0 12px 6px; font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 
-/* The org switcher: a <details> whose list drops over the sidebar. */
-.switcher { position: relative; margin: 0 0 16px; }
-.switcher summary {
-  display: grid;
-  gap: 2px;
-  padding: 10px 32px 10px 12px;
+/* No org: no sidebar, and the page takes the width. */
+.shell.no-side { grid-template-columns: minmax(0, 1fr); }
+
+/* ---- Top-bar menus: the org switcher and the account menu. Each is a
+   <details> whose list drops below the bar. ---- */
+.menu { position: relative; }
+.menu summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 30px 6px 12px;
   list-style: none;
   cursor: pointer;
-  background: var(--panel);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius);
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius) / 2);
+  color: var(--muted);
 }
-.switcher summary::-webkit-details-marker { display: none; }
-.switcher summary::after { content: "\25BE"; position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); }
-.switcher[open] summary::after { content: "\25B4"; }
-.switcher summary:hover { background: rgba(255, 255, 255, .10); }
-.switcher summary:focus-visible { outline: 3px solid var(--focus-outline); outline-offset: 2px; }
-.switcher-label { font-size: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-.switcher-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.switcher summary .status { justify-self: start; }
-.switcher ul {
+.menu summary::-webkit-details-marker { display: none; }
+.menu summary::after { content: "\25BE"; position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+.menu[open] summary::after { content: "\25B4"; }
+.menu summary:hover, .menu[open] summary { color: var(--text); background: rgba(255, 255, 255, .08); }
+.menu summary:focus-visible { outline: 3px solid var(--focus-outline); outline-offset: 2px; }
+.menu-label { font-size: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.menu ul {
   position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  z-index: 5;
-  max-height: 60vh;
+  top: calc(100% + 6px);
+  z-index: 20;
+  min-width: 240px;
+  max-width: min(360px, calc(100vw - 32px));
+  max-height: 70vh;
   overflow-y: auto;
+  list-style: none;
   margin: 0;
   padding: 6px;
-  /* Opaque: the sidebar's links mustn't show through. */
+  /* Opaque: the page mustn't show through. */
   background: color-mix(in srgb, var(--bg-color) 90%, #fff);
   border: 1px solid var(--glass-border);
   border-radius: var(--radius);
   box-shadow: var(--glass-shadow);
 }
-.switcher li.all { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
-.switcher a { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.menu li.sep { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
+.menu li.note { padding: 6px 12px; color: var(--muted); font-size: .85rem; }
+.menu-head { padding: 6px 12px 2px; font-size: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.menu a, .menu button.link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 12px;
+  border-radius: calc(var(--radius) / 2);
+  color: var(--text);
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  opacity: 1;
+}
+.menu a:hover, .menu button.link:hover { background: rgba(255, 255, 255, .10); text-decoration: none; }
+.menu a[aria-current] { background: rgba(255, 255, 255, .14); }
+.menu form { margin: 0; }
+.switcher { margin-right: auto; }
+.switcher summary { color: var(--text); }
+.switcher-name { font-weight: 600; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.switcher-name.none { font-weight: 500; color: var(--muted); }
+.switcher ul { left: 0; }
+.account ul { right: 0; }
 
 /* ---- The page fills the screen below the bar, beside the sidebar ---- */
 main.app {
@@ -193,7 +219,7 @@ main.app {
   main.app { padding: 24px 16px 40px; }
   .shell { grid-template-columns: minmax(0, 1fr); align-content: start; }
   .side { position: static; max-height: none; min-height: 0; padding: 12px 16px 4px; border-right: 0; border-bottom: 1px solid var(--line); }
-  .side ul:not(.switcher ul) { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-bottom: 12px; }
+  .side ul { display: flex; flex-wrap: wrap; gap: 2px 4px; margin-bottom: 12px; }
   .side li.sep { margin-top: 0; padding-top: 0; border-top: 0; }
 }
 
@@ -274,8 +300,6 @@ button.link {
   text-underline-offset: 2px;
   cursor: pointer;
 }
-.me button.link { color: var(--muted); text-decoration: none; }
-.me button.link:hover { color: var(--text); text-decoration: underline; }
 button:disabled { opacity: .5; cursor: not-allowed; filter: none; transform: none; }
 
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 32px 0 10px; }
@@ -373,7 +397,7 @@ main.app > .message {
 .message .button { margin-top: 8px; }
 .message > :last-child { margin-bottom: 0; }
 /* Signed out, the header holds only the brand: no bar. */
-.top:not(:has(.me)) { background: none; border-color: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; justify-content: center; }
+.top:not(:has(.menu)) { background: none; border-color: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; justify-content: center; }
 .button + a { margin-left: 12px; }
 
 /* ---- Copy buttons (console.js) ---- */

@@ -14,18 +14,12 @@
 <header class="top">
   <a class="brand" href="/">LiteLogin <span>console</span></a>
   {{if .Admin}}
-  <div class="me">
-    <span class="who">{{.Admin.Email}}</span>
-    <a href="{{.AccountURL}}">Account</a>
-    <form method="post" action="/logout">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit" class="link">Sign out</button>
-    </form>
-  </div>
+  {{template "switcher" .Nav}}
+  {{template "account" .}}
   {{end}}
 </header>
 {{if .Admin}}
-<div class="shell" hx-boost:inherited="true">
+<div class="shell{{if not (and .Nav .Nav.Org)}} no-side{{end}}" hx-boost:inherited="true">
 {{template "sidebar" .Nav}}
 <main id="main" class="app">
 {{template "content" .}}
@@ -40,21 +34,51 @@
 </html>
 {{end}}
 
-{{/* The sidebar (nav.go): the org switcher and the org's sections, then
-     the deployment's pages. The switcher is a <details>, so it opens and
-     closes without JavaScript; console.js only closes it on Escape or a
-     click elsewhere. */}}
-{{define "sidebar"}}
-<nav class="side" aria-label="Console">
+{{/* The org switcher (nav.go), in the top bar: the orgs, then Create
+     org. It's a <details>, so it opens and closes without JavaScript;
+     console.js only closes it on Escape or a click elsewhere. */}}
+{{define "switcher"}}
 {{with .}}{{$n := .}}
-{{with .Org}}
-  <details class="switcher">
-    <summary><span class="switcher-label">Org</span> <span class="switcher-name">{{.Name}}</span>{{if ne .Status "active"}} <span class="status status-{{.Status}}">{{.Status}}</span>{{end}}</summary>
-    <ul aria-label="Switch org">
-      {{range $n.Orgs}}<li><a href="/orgs/{{.ID}}{{$n.SectionPath}}"{{if eq .ID $n.Org.ID}} aria-current="true"{{end}}>{{.Name}}{{if ne .Status "active"}} <span class="status status-{{.Status}}">{{.Status}}</span>{{end}}</a></li>{{end}}
-      <li class="all"><a href="/orgs">{{if $n.More}}All orgs…{{else}}Manage orgs{{end}}</a></li>
-    </ul>
-  </details>
+<details class="menu switcher" hx-boost:inherited="true">
+  <summary>
+    <span class="menu-label">Org</span>
+    {{with .Org}}<span class="switcher-name">{{.Name}}</span>{{if ne .Status "active"}} <span class="status status-{{.Status}}">{{.Status}}</span>{{end}}
+    {{else}}<span class="switcher-name none">Choose an org</span>{{end}}
+  </summary>
+  <ul aria-label="Orgs">
+    {{range .Orgs}}<li><a href="/orgs/{{.ID}}{{$n.SectionPath}}"{{if and $n.Org (eq .ID $n.Org.ID)}} aria-current="true"{{end}}>{{.Name}}{{if ne .Status "active"}} <span class="status status-{{.Status}}">{{.Status}}</span>{{end}}</a></li>{{end}}
+    {{if .More}}<li class="note">Showing the first {{len .Orgs}} orgs.</li>{{end}}
+    <li class="sep"><a href="/orgs/new">Create org</a></li>
+  </ul>
+</details>
+{{end}}
+{{end}}
+
+{{/* The account menu: the signed-in admin, their account at the login
+     host, the deployment's signing keys, and signing out. It isn't
+     boosted: signing out ends at the login host, another origin. */}}
+{{define "account"}}
+<details class="menu account">
+  <summary><span class="who">{{.Admin.Email}}</span></summary>
+  <ul aria-label="Account">
+    <li><a href="{{.AccountURL}}">Your account</a></li>
+    <li class="sep menu-head">Deployment</li>
+    <li><a href="/signing-keys"{{with .Nav}}{{with .Current "keys"}} aria-current="{{.}}"{{end}}{{end}}>Signing keys</a></li>
+    <li class="sep">
+      <form method="post" action="/logout">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button type="submit" class="link">Sign out</button>
+      </form>
+    </li>
+  </ul>
+</details>
+{{end}}
+
+{{/* The sidebar: the page's org's sections. A page outside an org has
+     none. */}}
+{{define "sidebar"}}
+{{with .}}{{$n := .}}{{with .Org}}
+<nav class="side" aria-label="{{.Name}}">
   <ul>
     <li><a href="/orgs/{{.ID}}"{{with $n.Current "apps"}} aria-current="{{.}}"{{end}}>Applications</a></li>
     <li><a href="/orgs/{{.ID}}/users"{{with $n.Current "users"}} aria-current="{{.}}"{{end}}>Users</a></li>
@@ -62,13 +86,6 @@
     <li><a href="/orgs/{{.ID}}/hosts"{{with $n.Current "hosts"}} aria-current="{{.}}"{{end}}>Login hosts</a></li>
     <li class="sep"><a href="/orgs/{{.ID}}/settings"{{with $n.Current "settings"}} aria-current="{{.}}"{{end}}>Settings</a></li>
   </ul>
-{{end}}
-  <p class="side-head" id="side-deployment">Deployment</p>
-  <ul aria-labelledby="side-deployment">
-    <li><a href="/orgs"{{with $n.Current "orgs"}} aria-current="{{.}}"{{end}}>Orgs</a></li>
-    <li><a href="/admins"{{with $n.Current "admins"}} aria-current="{{.}}"{{end}}>Admins</a></li>
-    <li><a href="/signing-keys"{{with $n.Current "keys"}} aria-current="{{.}}"{{end}}>Signing keys</a></li>
-  </ul>
-{{end}}
 </nav>
+{{end}}{{end}}
 {{end}}

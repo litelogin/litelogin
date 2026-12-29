@@ -101,25 +101,29 @@ func TestConsoleInChrome(t *testing.T) {
 	}
 
 	// Signing in.
-	c.Call("Page.navigate", map[string]any{"url": base.String() + "/orgs"}, nil)
+	c.Call("Page.navigate", map[string]any{"url": base.String() + "/signing-keys"}, nil)
 	c.WaitFor(`location.host === '` + local.Host + `:` + authPort + `' && document.querySelector('form[action="/login"]')`)
 	c.Eval(`document.querySelector('#email').value = 'ops@console.test';
 		document.querySelector('#password').value = '` + userPassword + `';
 		document.querySelector('form[action="/login"]').submit()`)
-	c.WaitFor(`location.href === '` + base.String() + `/orgs' && document.readyState === 'complete' && window.htmx`)
-	if body, _ := c.Eval(`document.body.innerText`).(string); !strings.Contains(body, "Acme") || !strings.Contains(body, "ops@console.test") {
-		t.Fatalf("orgs page: %s", body)
+	c.WaitFor(`location.href === '` + base.String() + `/signing-keys' && document.readyState === 'complete' && window.htmx`)
+	if body, _ := c.Eval(`document.body.innerText`).(string); !strings.Contains(body, "Signing keys") || !strings.Contains(body, "ops@console.test") ||
+		!strings.Contains(body, "Choose an org") {
+		t.Fatalf("signing keys page: %s", body)
 	}
-	noViolations("the orgs page")
+	noViolations("the signing keys page")
 
-	// A link in the page is boosted: htmx swaps the page in, without a
-	// new document.
-	c.Eval(`window.sameDocument = true; document.querySelector('a[href="/orgs/` + acme.ID + `"]').click()`)
+	// The switcher in the top bar opens, and its links are boosted: htmx
+	// swaps the page in, without a new document.
+	c.Eval(`document.querySelector('details.switcher summary').click()`)
+	c.WaitFor(`document.querySelector('details.switcher').open`)
+	c.Eval(`window.sameDocument = true; document.querySelector('details.switcher a[href="/orgs/` + acme.ID + `"]').click()`)
 	c.WaitFor(`location.pathname === '/orgs/` + acme.ID + `' && document.querySelector('h1') && document.querySelector('h1').textContent.includes('Applications')`)
 	if v := c.Eval(`window.sameDocument === true`); v != true {
 		t.Error("the org link loaded a new document: it wasn't boosted")
 	}
-	// The sidebar now names the org, and links to its sections.
+	// The switcher now names the org, and the sidebar links to its
+	// sections.
 	if org, _ := c.Eval(`document.querySelector('.switcher-name') && document.querySelector('.switcher-name').textContent`).(string); org != "Acme" {
 		t.Errorf("switcher after a boosted link: %q", org)
 	}
@@ -130,9 +134,14 @@ func TestConsoleInChrome(t *testing.T) {
 		t.Errorf("title after a boosted link: %v", title)
 	}
 	noViolations("the org page")
-	// Back goes to the orgs page.
+	// Escape closes the account menu.
+	c.Eval(`document.querySelector('details.account summary').click()`)
+	c.WaitFor(`document.querySelector('details.account').open`)
+	c.Eval(`document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))`)
+	c.WaitFor(`!document.querySelector('details.account').open`)
+	// Back goes to the signing keys page.
 	c.Eval(`history.back()`)
-	c.WaitFor(`location.pathname === '/orgs' && document.querySelector('h1') && document.querySelector('h1').textContent.startsWith('Orgs')`)
+	c.WaitFor(`location.pathname === '/signing-keys' && document.querySelector('h1') && document.querySelector('h1').textContent.startsWith('Signing keys')`)
 
 	// Creating an application with a boosted form: htmx swaps in the 422
 	// with what's wrong, then the page with the secret.

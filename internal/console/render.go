@@ -140,7 +140,6 @@ type pageData struct {
 	Retry bool
 
 	Org      *admin.Org
-	Orgs     []admin.Org
 	Pools    []admin.Pool
 	Clients  []admin.Client
 	Hosts    []admin.Host
@@ -164,9 +163,8 @@ type pageData struct {
 	HostPage *hostView
 	NewHost  *newHost
 
-	// Keys and Admins are the deployment pages.
-	Keys   *keysPage
-	Admins *adminsPage
+	// Keys is the signing keys page, the deployment's own.
+	Keys *keysPage
 
 	// OrgTab is the org page's section: "" (Applications), pools, hosts
 	// or settings.

@@ -12,16 +12,16 @@ document.addEventListener("click", function (e) {
   });
 });
 
-// The org switcher (a <details>) closes on Escape, back to its summary,
-// and on a click outside it.
+// The top bar's menus (each a <details>) close on Escape, back to their
+// summary, and on a click outside them. Opening one closes the other.
 document.addEventListener("click", function (e) {
-  document.querySelectorAll("details.switcher[open]").forEach(function (d) {
+  document.querySelectorAll("details.menu[open]").forEach(function (d) {
     if (!d.contains(e.target)) d.open = false;
   });
 });
 document.addEventListener("keydown", function (e) {
   if (e.key !== "Escape") return;
-  var d = document.querySelector("details.switcher[open]");
+  var d = document.querySelector("details.menu[open]");
   if (!d) return;
   d.open = false;
   d.querySelector("summary").focus();

@@ -46,9 +46,12 @@ func TestConsoleSignIn(t *testing.T) {
 		!strings.Contains(page.body, `<span class="switcher-name">Acme</span>`) || !strings.Contains(page.body, h.user.Email) {
 		t.Fatalf("org page after signing in: %d\n%s", page.status, page.body)
 	}
+	// There's no list of orgs: /orgs goes home, which opens the last org
+	// viewed, and the switcher lists every org.
 	orgs := fetch(t, browser, http.MethodGet, ts.URL+"/orgs", nil)
-	if !strings.Contains(orgs.body, "Acme") || !strings.Contains(orgs.body, h.org.Name) {
-		t.Fatalf("orgs page:\n%s", orgs.body)
+	if !strings.Contains(orgs.body, `<span class="switcher-name">Acme</span>`) || !strings.Contains(orgs.body, ">"+h.org.Name+"</a>") ||
+		!strings.Contains(orgs.body, `href="/orgs/new"`) {
+		t.Fatalf("home:\n%s", orgs.body)
 	}
 
 	// Signing out ends the console session, then the login host's.
@@ -90,7 +93,7 @@ func TestConsoleSignIn(t *testing.T) {
 	// the other client), so signing in to the console again is single
 	// sign-on. Disabling the admin then ends their console session at
 	// once.
-	if page := fetch(t, browser, http.MethodGet, ts.URL+"/orgs", nil); page.status != http.StatusOK || !strings.Contains(page.body, "<h1>Orgs") {
+	if page := fetch(t, browser, http.MethodGet, ts.URL+"/", nil); page.status != http.StatusOK || !strings.Contains(page.body, "<h1>Applications") {
 		t.Fatalf("signing in again: %d\n%s", page.status, page.body)
 	}
 	if _, err := h.st.DisableUser(ctx, h.user.ID); err != nil {
@@ -594,8 +597,11 @@ func TestConsoleOrgs(t *testing.T) {
 		form.Set("csrf", csrf[1])
 		return fetch(t, c.browser, http.MethodPost, c.srv.URL+path, form)
 	}
-	if res := get("/orgs"); !strings.Contains(res.body, `href="/orgs/new"`) {
-		t.Fatalf("orgs page has no New org button:\n%s", res.body)
+	// Before any org is viewed, home is the console's own org, whose
+	// switcher creates orgs.
+	if res := get("/"); !strings.Contains(res.body, `<span class="switcher-name">`+h.org.Name+`</span>`) ||
+		!strings.Contains(res.body, `<a href="/orgs/new">Create org</a>`) {
+		t.Fatalf("home has no Create org:\n%s", res.body)
 	}
 
 	// The console's host label is reserved; the form comes back as typed.
@@ -800,8 +806,9 @@ func TestConsoleHosts(t *testing.T) {
 	}
 }
 
-// TestConsoleOperatorPages shows the signing keys and the console's
-// admins.
+// TestConsoleOperatorPages shows the signing keys, and the console's
+// admins: the console org's users, on its Users page. There's no Admins
+// page.
 func TestConsoleOperatorPages(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
@@ -814,12 +821,16 @@ func TestConsoleOperatorPages(t *testing.T) {
 	if res.status != http.StatusOK || !strings.Contains(res.body, keys[0].KID) || !strings.Contains(res.body, "Rotation is keeping up") {
 		t.Fatalf("signing keys: %d\n%s", res.status, res.body)
 	}
-	res = fetch(t, c.browser, http.MethodGet, c.srv.URL+"/admins", nil)
-	if res.status != http.StatusOK || !strings.Contains(res.body, `href="/users/`+h.user.ID+`"`) ||
-		!strings.Contains(res.body, `href="/pools/`+h.pool.ID+`/users/new"`) {
-		t.Fatalf("admins: %d\n%s", res.status, res.body)
+	if res := fetch(t, c.browser, http.MethodGet, c.srv.URL+"/admins", nil); res.status != http.StatusNotFound {
+		t.Fatalf("admins page: %d", res.status)
 	}
-	if res := fetch(t, c.browser, http.MethodGet, c.srv.URL+"/admins?q=nobody", nil); strings.Contains(res.body, h.user.Email+"</a>") {
+	users := "/orgs/" + h.org.ID + "/users"
+	res = fetch(t, c.browser, http.MethodGet, c.srv.URL+users, nil)
+	if res.status != http.StatusOK || !strings.Contains(res.body, `href="/users/`+h.user.ID+`"`) ||
+		!strings.Contains(res.body, `href="/pools/`+h.pool.ID+`/users/new"`) || !strings.Contains(res.body, "the console's admins") {
+		t.Fatalf("console org's users: %d\n%s", res.status, res.body)
+	}
+	if res := fetch(t, c.browser, http.MethodGet, c.srv.URL+users+"?q=nobody", nil); strings.Contains(res.body, h.user.Email+"</a>") {
 		t.Fatalf("admins search:\n%s", res.body)
 	}
 }
