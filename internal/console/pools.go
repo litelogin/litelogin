@@ -12,16 +12,17 @@ import (
 	"github.com/litelogin/litelogin/internal/store"
 )
 
-// User pool pages. A pool has two tabs, each a page of its own:
+// User pool pages. A pool has three tabs, each a page of its own:
 //
-//	/pools/{pool}        Details: settings, and deleting the pool
-//	/pools/{pool}/idps   Identity providers (idps.go)
+//	/pools/{pool}         Details: its settings
+//	/pools/{pool}/idps    Identity providers (idps.go)
+//	/pools/{pool}/danger  Danger zone: deleting the pool
 //
 // and a form to create a user in it, /pools/{pool}/users/new. Its users
 // are listed on the org's Users page (users.go), where /pools/{pool}/users
 // redirects. New pools are made at /orgs/{org}/pools/new.
 
-var poolTabs = []clientTab{{"", "Details"}, {"idps", "Identity providers"}}
+var poolTabs = []clientTab{{"", "Details"}, {"idps", "Identity providers"}, {"danger", "Danger zone"}}
 
 func validPoolTab(slug string) bool {
 	return slices.ContainsFunc(poolTabs, func(t clientTab) bool { return t.Slug == slug })
@@ -61,7 +62,7 @@ func (s *Server) loadPool(ctx context.Context, p admin.Principal, id string) (*a
 	return pool, org, nil
 }
 
-// loadPoolView reads what a pool's tab shows. The Details tab also says
+// loadPoolView reads what a pool's tab shows. The Danger zone also says
 // whether the pool can be deleted: not while an application or login
 // host uses it.
 func (s *Server) loadPoolView(ctx context.Context, p admin.Principal, id, tab string) (*poolView, error) {
@@ -70,7 +71,7 @@ func (s *Server) loadPoolView(ctx context.Context, p admin.Principal, id, tab st
 		return nil, err
 	}
 	pv := &poolView{Pool: pool, Org: org, Tab: tab, Tabs: poolTabs, Form: formFromPool(pool)}
-	if tab != "" || pool.Status != store.PoolActive {
+	if tab != "danger" || pool.Status != store.PoolActive {
 		return pv, nil
 	}
 	clients, err := s.Service.ListClients(ctx, p, org.ID)
@@ -155,6 +156,9 @@ func (s *Server) poolPage(w http.ResponseWriter, r *http.Request, v *viewer) {
 		case "saved":
 			d.Notice = "Saved."
 		}
+	}
+	if tab == "danger" {
+		d.Title = "Danger zone · " + d.Title
 		if r.URL.Query().Get("confirm") == "delete" && pool.Status == store.PoolActive && pv.InUse == "" {
 			pv.Confirm = "delete"
 		}
@@ -334,9 +338,9 @@ func poolChanges(sent, saved poolForm) []fieldChange {
 	return out
 }
 
-// poolMessage shows a pool's Details tab again, with what's wrong.
-func (s *Server) poolMessage(w http.ResponseWriter, r *http.Request, v *viewer, msg string, keep func(*poolView)) {
-	pv, err := s.loadPoolView(r.Context(), v.principal(), r.PathValue("pool"), "")
+// poolMessage shows a pool's tab again, with what's wrong.
+func (s *Server) poolMessage(w http.ResponseWriter, r *http.Request, v *viewer, tab, msg string, keep func(*poolView)) {
+	pv, err := s.loadPoolView(r.Context(), v.principal(), r.PathValue("pool"), tab)
 	if err != nil {
 		s.fail(w, r, v, err)
 		return
@@ -362,7 +366,7 @@ func (s *Server) savePool(w http.ResponseWriter, r *http.Request, v *viewer) {
 		if ae.Code == "version_mismatch" {
 			msg = "Another admin changed this pool since you opened the page, so nothing was changed. Check it and try again."
 		}
-		s.poolMessage(w, r, v, msg, func(pv *poolView) {
+		s.poolMessage(w, r, v, "", msg, func(pv *poolView) {
 			if f.Version != pv.Form.Version {
 				// The form now carries the current version, so saving
 				// again replaces their change on purpose.
@@ -377,7 +381,7 @@ func (s *Server) savePool(w http.ResponseWriter, r *http.Request, v *viewer) {
 }
 
 // deletePool starts deleting a pool once its name is typed. The Worker
-// deletes its users in the background; the Details tab shows how that's
+// deletes its users in the background; every tab of the pool shows how that's
 // going.
 func (s *Server) deletePool(w http.ResponseWriter, r *http.Request, v *viewer) {
 	ctx, p, id := r.Context(), v.principal(), r.PathValue("pool")
@@ -387,7 +391,7 @@ func (s *Server) deletePool(w http.ResponseWriter, r *http.Request, v *viewer) {
 		return
 	}
 	if strings.TrimSpace(r.PostFormValue("confirm_name")) != pool.Name {
-		s.poolMessage(w, r, v, "Type the pool's name exactly to delete it.", func(pv *poolView) {
+		s.poolMessage(w, r, v, "danger", "Type the pool's name exactly to delete it.", func(pv *poolView) {
 			if pv.InUse == "" {
 				pv.Confirm = "delete"
 			}
@@ -404,7 +408,7 @@ func (s *Server) deletePool(w http.ResponseWriter, r *http.Request, v *viewer) {
 		if ae.Code == "conflict" {
 			msg = "The pool is already being deleted."
 		}
-		s.poolMessage(w, r, v, msg, nil)
+		s.poolMessage(w, r, v, "danger", msg, nil)
 		return
 	}
 	seeOther(w, r, "/pools/"+id)

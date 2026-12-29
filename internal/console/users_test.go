@@ -69,7 +69,7 @@ func TestUserPagesRender(t *testing.T) {
 	pool.Description, pool.CreatedAt = "Acme's customers", "2026-11-30T10:00:00Z"
 	details := render("pool", pageData{Title: "x", Org: org, PoolPage: &poolView{Pool: pool, Org: org, Tabs: poolTabs, Form: formFromPool(pool)}})
 	for _, w := range []string{`data-copy="pool-1"`, `value="Acme&#39;s customers"`, `href="/pools/pool-1" aria-current="page"`, `href="/orgs/org-1/users?pool=pool-1"`,
-		`action="/pools/pool-1/settings"`, `name="version" value="3"`, `name="mfa_required" checked`, `name="passkeys" checked`, `href="/pools/pool-1?confirm=delete"`} {
+		`action="/pools/pool-1/settings"`, `name="version" value="3"`, `name="mfa_required" checked`, `name="passkeys" checked`, `href="/pools/pool-1/danger"`} {
 		if !strings.Contains(details, w) {
 			t.Errorf("pool details lack %q", w)
 		}
@@ -109,21 +109,40 @@ func TestUserPagesRender(t *testing.T) {
 		t.Errorf("usersPath = %q", got)
 	}
 
-	if strings.Contains(details, "hx-trigger") || strings.Contains(details, "<dialog") {
-		t.Error("an active pool polls or opens a dialog")
+	if strings.Contains(details, "hx-trigger") || strings.Contains(details, "<dialog") || strings.Contains(details, "Delete pool") {
+		t.Error("an active pool's details poll, open a dialog or offer to delete it")
 	}
 
-	// In use: Delete is disabled, with the reason. Asked to confirm: the
-	// dialog. A save that crossed another admin's: what they changed.
-	inUse := render("pool", pageData{Title: "x", Org: org, PoolPage: &poolView{Pool: pool, Org: org, Tabs: poolTabs,
-		Form: formFromPool(pool), InUse: "1 application and 1 login host use this pool", Changes: []fieldChange{{"Name", "Staff"}}}})
-	for _, w := range []string{"disabled", "1 application and 1 login host use this pool", "Name: <code>Staff</code>"} {
+	// The Danger zone: Delete, or disabled with the reason while the pool
+	// is in use. Asked to confirm: the dialog. A save that crossed another
+	// admin's, on Details: what they changed.
+	danger := render("pool", pageData{Title: "x", Org: org, PoolPage: &poolView{Pool: pool, Org: org, Tab: "danger", Tabs: poolTabs}})
+	for _, w := range []string{`href="/pools/pool-1/danger" aria-current="page"`, `href="/pools/pool-1/danger?confirm=delete"`} {
+		if !strings.Contains(danger, w) {
+			t.Errorf("pool danger zone lacks %q", w)
+		}
+	}
+	if strings.Contains(danger, `action="/pools/pool-1/settings"`) || strings.Contains(danger, "<dialog") {
+		t.Error("the danger zone shows the settings or opens a dialog unasked")
+	}
+	inUse := render("pool", pageData{Title: "x", Org: org, PoolPage: &poolView{Pool: pool, Org: org, Tab: "danger", Tabs: poolTabs,
+		InUse: "1 application and 1 login host use this pool"}})
+	for _, w := range []string{"disabled", "1 application and 1 login host use this pool"} {
 		if !strings.Contains(inUse, w) {
 			t.Errorf("pool in use lacks %q", w)
 		}
 	}
-	confirm := render("pool", pageData{Title: "x", Org: org, PoolPage: &poolView{Pool: pool, Org: org, Tabs: poolTabs, Confirm: "delete"}})
-	if !strings.Contains(confirm, "<dialog open") || !strings.Contains(confirm, `action="/pools/pool-1/delete"`) {
+	if strings.Contains(inUse, "confirm=delete") {
+		t.Error("a pool in use offers to delete it")
+	}
+	conflict := render("pool", pageData{Title: "x", Org: org, PoolPage: &poolView{Pool: pool, Org: org, Tabs: poolTabs,
+		Form: formFromPool(pool), Changes: []fieldChange{{"Name", "Staff"}}}})
+	if !strings.Contains(conflict, "Name: <code>Staff</code>") {
+		t.Error("the details don't show what another admin changed")
+	}
+	confirm := render("pool", pageData{Title: "x", Org: org, PoolPage: &poolView{Pool: pool, Org: org, Tab: "danger", Tabs: poolTabs, Confirm: "delete"}})
+	if !strings.Contains(confirm, "<dialog open") || !strings.Contains(confirm, `action="/pools/pool-1/delete"`) ||
+		!strings.Contains(confirm, `<a href="/pools/pool-1/danger">Cancel</a>`) {
 		t.Error("no delete dialog")
 	}
 
@@ -131,9 +150,12 @@ func TestUserPagesRender(t *testing.T) {
 	// is gone.
 	deleting := *pool
 	deleting.Status = "deleting"
-	page := render("pool", pageData{Title: "x", Org: org, PoolPage: &poolView{Pool: &deleting, Org: org, Tabs: poolTabs}})
-	if !strings.Contains(page, `hx-get="/pools/pool-1/status?org=org-1" hx-trigger="every 5s"`) || strings.Contains(page, `action="/pools/pool-1/settings"`) {
-		t.Errorf("deleting pool:\n%s", page)
+	for _, tab := range []string{"", "idps", "danger"} {
+		page := render("pool", pageData{Title: "x", Org: org, PoolPage: &poolView{Pool: &deleting, Org: org, Tab: tab, Tabs: poolTabs}})
+		if !strings.Contains(page, `hx-get="/pools/pool-1/status?org=org-1" hx-trigger="every 5s"`) ||
+			strings.Contains(page, `action="/pools/pool-1/settings"`) || strings.Contains(page, "Delete pool") {
+			t.Errorf("deleting pool, tab %q:\n%s", tab, page)
+		}
 	}
 	var buf bytes.Buffer
 	if err := tmpls["pool"].ExecuteTemplate(&buf, "pool-status", pageData{Org: org}); err != nil {

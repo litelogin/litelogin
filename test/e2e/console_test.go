@@ -538,8 +538,11 @@ func TestConsolePools(t *testing.T) {
 	}
 
 	// The default pool serves the org's login host, so it can't be
-	// deleted, and says why.
-	if res := get("/pools/" + customers.ID); !strings.Contains(res.body, "1 login host uses this pool") ||
+	// deleted, and its Danger zone says why.
+	if res := get("/pools/" + customers.ID); strings.Contains(res.body, "Delete pool") {
+		t.Fatalf("pool details offer to delete it:\n%s", res.body)
+	}
+	if res := get("/pools/" + customers.ID + "/danger"); !strings.Contains(res.body, "1 login host uses this pool") ||
 		strings.Contains(res.body, "confirm=delete") {
 		t.Fatalf("pool in use:\n%s", res.body)
 	}
